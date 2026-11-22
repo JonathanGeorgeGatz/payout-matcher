@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Payout Matcher</title>
+<style>
+:root{
+  --green:#1E6B45; --green-dk:#155033; --brick:#A8554E; --paper:#F7F5F0; --ink:#232A26;
+  --line:#D9D4C9; --card:#FFFFFF; --soft:#EFECE4; --ok:#1E6B45; --warn:#A8554E;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Avenir Next","Segoe UI",system-ui,sans-serif;background:var(--paper);color:var(--ink);line-height:1.45}
+header{background:var(--green);color:#F4F1E9;padding:26px 20px 22px}
+header .wrap,main{max-width:1060px;margin:0 auto;padding:0 8px}
+h1{margin:0;font-size:26px;letter-spacing:.3px}
+header p{margin:6px 0 0;opacity:.92;font-size:15px;max-width:72ch}
+main{padding:22px 8px 60px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;margin-top:16px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:760px){.grid2{grid-template-columns:1fr}}
+.drop{border:2px dashed var(--line);border-radius:10px;padding:18px;text-align:center;background:var(--soft);cursor:pointer;transition:border-color .15s}
+.drop.on{border-color:var(--green)}
+.drop b{display:block;font-size:15px;color:var(--green-dk)}
+.drop span{font-size:13px;color:#5B6159}
+.drop .got{color:var(--green);font-weight:600;font-size:13px;margin-top:6px;display:block}
+.dials{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-end;margin-top:14px}
+.dial label{display:block;font-size:12.5px;font-weight:600;color:#4A5048;margin-bottom:4px;text-transform:uppercase;letter-spacing:.4px}
+select,button,input[type=text]{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:#fff}
+button.go{background:var(--green);border-color:var(--green);color:#fff;font-weight:600;padding:9px 22px;cursor:pointer}
+button.go:hover{background:var(--green-dk)}
+button.ghost{background:#fff;color:var(--green-dk);border-color:var(--green);cursor:pointer;font-weight:600}
+#banner{display:none;background:var(--brick);color:#fff;border-radius:10px;padding:14px 18px;font-weight:700;font-size:17px;margin-top:16px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:16px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.tile .n{font-size:24px;font-weight:700;color:var(--green-dk)}
+.tile.bad .n{color:var(--brick)}
+.tile .l{font-size:12px;color:#5B6159;text-transform:uppercase;letter-spacing:.4px;margin-top:2px}
+table{border-collapse:collapse;width:100%;font-size:13.5px;margin-top:8px}
+th{position:sticky;top:0;text-align:left;background:var(--soft);border-bottom:2px solid var(--line);padding:7px 8px;font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:#4A5048;white-space:nowrap}
+td{border-bottom:1px solid #ECE8DE;padding:6px 8px;vertical-align:top}
+td.amt,th.amt{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kind{font-weight:700;font-size:12px;white-space:nowrap}
+.kind.MISSING_DEPOSIT,.kind.SHORT_DEPOSIT{color:var(--brick)}
+.kind.ORPHAN_DEPOSIT,.kind.DUPLICATE_BANK_LINE,.kind.MATH_MISMATCH,.kind.FEE_OUTLIER{color:#7A5A1E}
+.kind.COMBINED_DEPOSIT,.kind.IN_TRANSIT{color:#44624F}
+h2{font-size:17px;margin:4px 0 2px;color:var(--green-dk)}
+.note{font-size:12.5px;color:#5B6159}
+#results{display:none}
+.scrollbox{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-top:8px}
+footer{border-top:1px solid var(--line);margin-top:40px;padding:16px 8px;font-size:12.5px;color:#5B6159;max-width:1060px;margin-left:auto;margin-right:auto}
+.err{color:var(--brick);font-weight:600;margin-top:10px;display:none}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<h1>The Payout Matcher</h1>
+<p>Every card-processor payout, matched to the deposit that actually reached your bank account. Drop in the processor&rsquo;s payout report and your bank statement export &mdash; it finds the deposits that never landed, came up short, or turned up with no payout behind them. Nothing leaves your browser.</p>
+</div></header>
+<main>
+<div class="panel">
+  <div class="grid2">
+    <div class="drop" id="dropP" tabindex="0"><b>Payout report (CSV)</b><span>columns: payout_id, payout_date, gross, fees, refunds, chargebacks, net</span><span class="got" id="gotP"></span></div>
+    <div class="drop" id="dropB" tabindex="0"><b>Bank statement export (CSV)</b><span>columns: date, description, amount</span><span class="got" id="gotB"></span></div>
+  </div>
+  <div class="dials">
+    <div class="dial"><label for="win">Match window</label>
+      <select id="win"><option value="2">2 business days</option><option value="4" selected>4 business days</option><option value="7">7 business days</option></select></div>
+    <div class="dial"><label for="tol">Amount tolerance</label>
+      <select id="tol"><option value="0">exact to the cent</option><option value="50" selected>within 50&cent;</option><option value="100">within $1.00</option></select></div>
+    <div class="dial"><label for="thr">Fee alert above median</label>
+      <select id="thr"><option value="25">+0.25 points</option><option value="50" selected>+0.50 points</option><option value="100">+1.00 point</option></select></div>
+    <div class="dial"><label for="desc">Deposit descriptor</label><input type="text" id="desc" value="CARDPROC" size="10"></div>
+    <div class="dial"><button class="go" id="run">Match the money</button></div>
+    <div class="dial"><button class="ghost" id="sample">Load the sample books</button></div>
+  </div>
+  <div class="err" id="err"></div>
+</div>
+
+<div id="banner" role="alert"></div>
+
+<div id="results">
+  <div class="tiles" id="tiles"></div>
+  <div class="panel"><h2>What needs a phone call</h2>
+    <div class="note">Missing and short deposits first. An orphan is money that arrived with no payout behind it; a combined line is one deposit covering two payouts.</div>
+    <div class="scrollbox"><table id="flagT"><thead><tr><th>Finding</th><th>Payout</th><th>Date</th><th class="amt">Amount</th><th>Detail</th></tr></thead><tbody></tbody></table></div>
+  </div>
+  <div class="panel"><h2>Fees, month by month</h2>
+    <div class="note">Effective rate = fees &divide; gross for the calendar month. Watch for a step, not a wobble.</div>
+    <div class="scrollbox" style="max-height:340px"><table id="monT"><thead><tr><th>Month</th><th class="amt">Payouts</th><th class="amt">Gross</th><th class="amt">Fees</th><th class="amt">Effective rate</th></tr></thead><tbody></tbody></table></div>
+  </div>
+  <div class="panel"><h2>Rows the audit would not trust</h2>
+    <div class="note">Garbled dates, unreadable amounts and duplicate payout ids are listed here and left out of the matching &mdash; never guessed at.</div>
+    <div class="scrollbox" style="max-height:220px"><table id="hygT"><thead><tr><th>File</th><th>Line</th><th>Id</th><th>Problem</th><th>Detail</th></tr></thead><tbody></tbody></table></div>
+  </div>
+</div>
+</main>
+<footer>The Payout Matcher &middot; from the Build It With AI series. Runs entirely in your browser; your files are never uploaded. Sample books are fictional (Cobblefox Books &amp; Toys). This is an audit aid, not accounting advice &mdash; confirm anything it flags against your processor and your bank before acting.</footer>
+<script>
+// EP37 — The Payout Matcher engine. Pure, deterministic, integer cents throughout.
+// Shared verbatim between the node harness and the giveaway page (ES module).
+
+const HOLIDAYS = new Set([
+  "2025-09-01","2025-10-13","2025-11-11","2025-11-27","2025-12-25",
+  "2026-01-01","2026-01-19","2026-02-16","2026-05-25","2026-06-19",
+  "2026-07-03","2026-09-07","2026-10-12","2026-11-11","2026-11-26","2026-12-25"
+]);
+
+const DEFAULTS = { windowDays: 4, toleranceCents: 50, feeThresholdBp: 50, descriptor: "CARDPROC" };
+
+const DIM = [31,28,31,30,31,30,31,31,30,31,30,31];
+function isLeap(y){ return (y%4===0 && y%100!==0) || y%400===0; }
+function daysInMonth(y,m){ return m===2 && isLeap(y) ? 29 : DIM[m-1]; }
+
+function parseDate(s){
+  if (typeof s !== "string") return null;
+  const t = s.trim();
+  let y,m,d;
+  let mm = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t);
+  if (mm){ y=+mm[1]; m=+mm[2]; d=+mm[3]; }
+  else {
+    mm = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t);
+    if (!mm) return null;
+    m=+mm[1]; d=+mm[2]; y=+mm[3];
+  }
+  if (y<2000||y>2100||m<1||m>12||d<1||d>daysInMonth(y,m)) return null;
+  return y*10000+m*100+d; // comparable int
+}
+function dateStr(k){
+  const y=Math.floor(k/10000), m=Math.floor(k/100)%100, d=k%100;
+  return `${y}-${String(m).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+}
+function nextDay(k){
+  let y=Math.floor(k/10000), m=Math.floor(k/100)%100, d=k%100;
+  d++; if (d>daysInMonth(y,m)){ d=1; m++; if (m>12){ m=1; y++; } }
+  return y*10000+m*100+d;
+}
+function dow(k){ // 0=Sun..6=Sat (Sakamoto)
+  let y=Math.floor(k/10000); const m=Math.floor(k/100)%100, d=k%100;
+  const tt=[0,3,2,5,0,3,5,1,4,6,2,4];
+  if (m<3) y--;
+  return (y + Math.floor(y/4) - Math.floor(y/100) + Math.floor(y/400) + tt[m-1] + d) % 7;
+}
+function isBusinessDay(k){
+  const w = dow(k);
+  return w!==0 && w!==6 && !HOLIDAYS.has(dateStr(k));
+}
+function addBusinessDays(k, n){
+  let cur=k;
+  for (let i=0;i<n;i++){ cur=nextDay(cur); while(!isBusinessDay(cur)) cur=nextDay(cur); }
+  return cur;
+}
+
+function parseMoney(s){
+  if (typeof s !== "string") return null;
+  let t = s.trim();
+  if (t==="") return null;
+  let neg = false;
+  if (/^\(.*\)$/.test(t)){ neg=true; t=t.slice(1,-1).trim(); }
+  if (t.startsWith("-")){ neg=!neg; t=t.slice(1); }
+  if (t.startsWith("$")) t=t.slice(1);
+  t = t.replace(/,/g,"").trim();
+  const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(t);
+  if (!m) return null;
+  const cents = parseInt(m[1],10)*100 + (m[2] ? parseInt((m[2]+"0").slice(0,2),10) : 0);
+  return neg ? -cents : cents;
+}
+
+function parseCSV(text){
+  // RFC-ish: handles double-quoted fields with commas/escaped quotes; \r\n or \n.
+  const rows=[]; let row=[], field="", inQ=false;
+  for (let i=0;i<text.length;i++){
+    const c=text[i];
+    if (inQ){
+      if (c==='"'){ if (text[i+1]==='"'){ field+='"'; i++; } else inQ=false; }
+      else field+=c;
+    } else if (c==='"') inQ=true;
+    else if (c===','){ row.push(field); field=""; }
+    else if (c==='\n'){ row.push(field.replace(/\r$/,"")); rows.push(row); row=[]; field=""; }
+    else field+=c;
+  }
+  if (field!=="" || row.length){ row.push(field.replace(/\r$/,"")); rows.push(row); }
+  return rows.filter(r => !(r.length===1 && r[0].trim()===""));
+}
+
+function headerIndex(header, names){
+  const idx={};
+  const low = header.map(h=>h.trim().toLowerCase());
+  for (const n of names){
+    const i = low.indexOf(n);
+    if (i<0) return null;
+    idx[n]=i;
+  }
+  return idx;
+}
+
+function median(arr){
+  if (!arr.length) return null;
+  const s=[...arr].sort((a,b)=>a-b);
+  const mid=s.length>>1;
+  return s.length%2 ? s[mid] : (s[mid-1]+s[mid])/2;
+}
+
+function audit(payoutsText, bankText, optsIn){
+  const opts = Object.assign({}, DEFAULTS, optsIn||{});
+  const out = { hygiene: [], flags: [], payouts: [], summary: {}, monthly: [], banner: null };
+
+  // ---- parse payouts ----
+  const pRows = parseCSV(payoutsText);
+  if (!pRows.length) return { error: "payouts file is empty" };
+  const pIdx = headerIndex(pRows[0], ["payout_id","payout_date","gross","fees","refunds","chargebacks","net"]);
+  if (!pIdx) return { error: "payouts file is missing required columns (payout_id, payout_date, gross, fees, refunds, chargebacks, net)" };
+  const seenIds = new Set();
+  const payouts = [];
+  for (let r=1;r<pRows.length;r++){
+    const row=pRows[r];
+    const id = (row[pIdx["payout_id"]]||"").trim();
+    const dk = parseDate(row[pIdx["payout_date"]]||"");
+    const gross = parseMoney(row[pIdx["gross"]]||"");
+    const fees = parseMoney(row[pIdx["fees"]]||"");
+    const refunds = parseMoney(row[pIdx["refunds"]]||"");
+    const chargebacks = parseMoney(row[pIdx["chargebacks"]]||"");
+    const net = parseMoney(row[pIdx["net"]]||"");
+    if (dk===null){ out.hygiene.push({file:"payouts", line:r+1, id, kind:"INVALID_DATE", detail:(row[pIdx["payout_date"]]||"").trim()}); continue; }
+    if (gross===null||fees===null||refunds===null||chargebacks===null||net===null){
+      out.hygiene.push({file:"payouts", line:r+1, id, kind:"INVALID_AMOUNT", detail:"a money field would not parse"}); continue;
+    }
+    if (seenIds.has(id)){ out.hygiene.push({file:"payouts", line:r+1, id, kind:"DUPLICATE_PAYOUT_ID", detail:id}); continue; }
+    seenIds.add(id);
+    const p = { id, date: dk, gross, fees, refunds, chargebacks, net, line:r+1,
+                status:"UNMATCHED", matchDate:null, diff:0, windowEnd: addBusinessDays(dk, opts.windowDays) };
+    if (gross - fees - refunds - chargebacks !== net){
+      p.math = gross - fees - refunds - chargebacks - net;
+      out.flags.push({kind:"MATH_MISMATCH", id, date:dateStr(dk), amount:net,
+        detail:`gross minus fees, refunds and chargebacks is off by ${(p.math/100).toFixed(2)}`});
+    }
+    payouts.push(p);
+  }
+  payouts.sort((a,b)=> a.date-b.date || (a.id<b.id?-1:a.id>b.id?1:0));
+
+  // ---- parse bank ----
+  const bRows = parseCSV(bankText);
+  if (!bRows.length) return { error: "bank file is empty" };
+  const bIdx = headerIndex(bRows[0], ["date","description","amount"]);
+  if (!bIdx) return { error: "bank file is missing required columns (date, description, amount)" };
+  const descUp = opts.descriptor.toUpperCase();
+  const deposits=[]; let noiseCount=0;
+  const dupKey = new Map();
+  let lastBankDate = null;
+  for (let r=1;r<bRows.length;r++){
+    const row=bRows[r];
+    const dk = parseDate(row[bIdx["date"]]||"");
+    const desc = (row[bIdx["description"]]||"").trim();
+    const amt = parseMoney(row[bIdx["amount"]]||"");
+    if (dk===null || amt===null){
+      out.hygiene.push({file:"bank", line:r+1, id:"", kind: dk===null?"INVALID_DATE":"INVALID_AMOUNT", detail:desc.slice(0,40)}); continue;
+    }
+    if (lastBankDate===null || dk>lastBankDate) lastBankDate=dk;
+    if (!desc.toUpperCase().includes(descUp)){ noiseCount++; continue; }
+    const key = dateStr(dk)+"|"+desc+"|"+amt;
+    const n = (dupKey.get(key)||0)+1; dupKey.set(key,n);
+    if (n>1){
+      out.flags.push({kind:"DUPLICATE_BANK_LINE", id:"", date:dateStr(dk), amount:amt,
+        detail:`"${desc}" for ${(amt/100).toFixed(2)} appears ${n} times on the same day`});
+      continue; // extra occurrences are not matchable
+    }
+    deposits.push({ date: dk, desc, amount: amt, used:false, line:r+1 });
+  }
+  deposits.sort((a,b)=> a.date-b.date || a.amount-b.amount || a.line-b.line);
+
+  const sameSign=(a,b)=> (a<0)===(b<0);
+  const inWindow=(p,d)=> d.date>=p.date && d.date<=p.windowEnd;
+
+  // ---- pass A: exact ----
+  for (const p of payouts){
+    if (p.status!=="UNMATCHED") continue;
+    let best=null;
+    for (const d of deposits){
+      if (d.used || !sameSign(d.amount,p.net) || d.amount!==p.net || !inWindow(p,d)) continue;
+      if (!best || d.date<best.date) best=d;
+    }
+    if (best){ best.used=true; p.status="MATCHED"; p.matchDate=best.date; }
+  }
+  // ---- pass B: within tolerance ----
+  for (const p of payouts){
+    if (p.status!=="UNMATCHED") continue;
+    let best=null, bestD=0;
+    for (const d of deposits){
+      if (d.used || !sameSign(d.amount,p.net) || !inWindow(p,d)) continue;
+      const diff=Math.abs(d.amount-p.net);
+      if (diff===0 || diff>opts.toleranceCents) continue;
+      if (!best || diff<bestD || (diff===bestD && d.date<best.date)){ best=d; bestD=diff; }
+    }
+    if (best){ best.used=true; p.status="MATCHED_NEAR"; p.matchDate=best.date; p.diff=best.amount-p.net; }
+  }
+  // ---- pass B2: lone short/over deposit (one candidate within 20% of net) ----
+  for (const p of payouts){
+    if (p.status!=="UNMATCHED" || p.net===0) continue;
+    const cands = deposits.filter(d=> !d.used && sameSign(d.amount,p.net) && inWindow(p,d)
+      && Math.abs(d.amount-p.net) <= Math.floor(Math.abs(p.net)/5));
+    if (cands.length===1){
+      const d=cands[0]; d.used=true;
+      p.status="SHORT_DEPOSIT"; p.matchDate=d.date; p.diff=d.amount-p.net;
+      out.flags.push({kind:"SHORT_DEPOSIT", id:p.id, date:dateStr(p.date), amount:p.net,
+        detail:`the deposit on ${dateStr(d.date)} is ${(Math.abs(p.diff)/100).toFixed(2)} ${p.diff<0?"short of":"over"} the payout`});
+    }
+  }
+  // ---- pass C: combined pairs (two payouts, one exact-sum deposit) ----
+  for (let i=0;i<payouts.length;i++){
+    const p=payouts[i];
+    if (p.status!=="UNMATCHED") continue;
+    let done=false;
+    for (let j=i+1;j<payouts.length && !done;j++){
+      const q=payouts[j];
+      if (q.status!=="UNMATCHED" || !sameSign(p.net,q.net)) continue;
+      const lo=Math.max(p.date,q.date), hi=Math.min(p.windowEnd,q.windowEnd);
+      if (lo>hi) continue;
+      for (const d of deposits){
+        if (d.used || d.amount!==p.net+q.net || d.date<lo || d.date>hi) continue;
+        d.used=true;
+        p.status=q.status="COMBINED"; p.matchDate=q.matchDate=d.date;
+        out.flags.push({kind:"COMBINED_DEPOSIT", id:`${p.id}+${q.id}`, date:dateStr(d.date), amount:d.amount,
+          detail:`one deposit of ${(d.amount/100).toFixed(2)} covers payouts ${p.id} and ${q.id}`});
+        done=true; break;
+      }
+    }
+  }
+  // ---- leftovers ----
+  for (const p of payouts){
+    if (p.status!=="UNMATCHED") continue;
+    if (lastBankDate!==null && p.windowEnd>lastBankDate){
+      p.status="IN_TRANSIT";
+      out.flags.push({kind:"IN_TRANSIT", id:p.id, date:dateStr(p.date), amount:p.net,
+        detail:`the match window runs past the end of the bank file — too early to call`});
+    } else {
+      p.status="MISSING";
+      out.flags.push({kind:"MISSING_DEPOSIT", id:p.id, date:dateStr(p.date), amount:p.net,
+        detail:`no deposit for ${(p.net/100).toFixed(2)} within ${opts.windowDays} business days`});
+    }
+  }
+  for (const d of deposits){
+    if (!d.used){
+      out.flags.push({kind:"ORPHAN_DEPOSIT", id:"", date:dateStr(d.date), amount:d.amount,
+        detail:`a processor deposit of ${(d.amount/100).toFixed(2)} matches no payout in the report`});
+    }
+  }
+
+  // ---- fee analytics ----
+  const rates=[];
+  for (const p of payouts){ if (p.gross>0) rates.push({p, bp: p.fees*10000/p.gross}); }
+  const med = median(rates.map(r=>r.bp));
+  let outliers=0;
+  if (med!==null){
+    for (const r of rates){
+      if (r.bp > med + opts.feeThresholdBp){
+        outliers++;
+        out.flags.push({kind:"FEE_OUTLIER", id:r.p.id, date:dateStr(r.p.date), amount:r.p.fees,
+          detail:`effective rate ${(r.bp/100).toFixed(2)}% vs the period median ${(med/100).toFixed(2)}%`});
+      }
+    }
+  }
+  const byMonth=new Map();
+  for (const p of payouts){
+    const mk=Math.floor(p.date/100);
+    if (!byMonth.has(mk)) byMonth.set(mk,{gross:0,fees:0,net:0,count:0});
+    const m=byMonth.get(mk); m.gross+=p.gross; m.fees+=p.fees; m.net+=p.net; m.count++;
+  }
+  out.monthly=[...byMonth.entries()].sort((a,b)=>a[0]-b[0]).map(([mk,m])=>({
+    month:`${Math.floor(mk/100)}-${String(mk%100).padStart(2,"0")}`,
+    gross:m.gross, fees:m.fees, net:m.net, count:m.count,
+    rateBp: m.gross>0 ? Math.round(m.fees*10000/m.gross) : null
+  }));
+
+  // ---- summary + banner ----
+  const S={ payoutsAudited: payouts.length, depositsSeen: deposits.length, noiseRows: noiseCount,
+    matched:0, matchedNear:0, combined:0, short:0, missing:0, inTransit:0,
+    missingSum:0, shortDiffSum:0, orphanCount:0, orphanSum:0,
+    grossSum:0, feesSum:0, refundsSum:0, chargebacksSum:0, netSum:0,
+    medianRateBp: med===null?null:Math.round(med), feeOutliers:outliers,
+    duplicateBankLines: out.flags.filter(f=>f.kind==="DUPLICATE_BANK_LINE").length,
+    mathMismatches: out.flags.filter(f=>f.kind==="MATH_MISMATCH").length,
+    hygieneRows: out.hygiene.length };
+  for (const p of payouts){
+    S.grossSum+=p.gross; S.feesSum+=p.fees; S.refundsSum+=p.refunds; S.chargebacksSum+=p.chargebacks; S.netSum+=p.net;
+    if (p.status==="MATCHED") S.matched++;
+    else if (p.status==="MATCHED_NEAR"){ S.matchedNear++; S.shortDiffSum+=Math.abs(p.diff); }
+    else if (p.status==="COMBINED") S.combined++;
+    else if (p.status==="SHORT_DEPOSIT"){ S.short++; S.shortDiffSum+=Math.abs(p.diff); }
+    else if (p.status==="MISSING"){ S.missing++; S.missingSum+=Math.abs(p.net); }
+    else if (p.status==="IN_TRANSIT") S.inTransit++;
+  }
+  for (const d of deposits){ if (!d.used){ S.orphanCount++; S.orphanSum+=Math.abs(d.amount); } }
+  S.overallRateBp = S.grossSum>0 ? Math.round(S.feesSum*10000/S.grossSum) : null;
+  const absNet = payouts.reduce((a,p)=>a+Math.abs(p.net),0);
+  S.unaccounted = S.missingSum + S.shortDiffSum;
+  S.unaccountedBp = absNet>0 ? Math.round(S.unaccounted*10000/absNet) : 0;
+  if (S.unaccountedBp > 100){
+    out.banner = "DO NOT SIGN OFF ON THESE BOOKS — more than 1% of the period's payout money is unaccounted for.";
+  }
+  out.summary=S;
+  out.payouts = payouts.map(p=>({ id:p.id, date:dateStr(p.date), gross:p.gross, fees:p.fees,
+    refunds:p.refunds, chargebacks:p.chargebacks, net:p.net, status:p.status,
+    matchDate:p.matchDate===null?null:dateStr(p.matchDate), diff:p.diff }));
+  out.flags.sort((a,b)=> a.kind<b.kind?-1:a.kind>b.kind?1: (a.date<b.date?-1:a.date>b.date?1: (a.id<b.id?-1:a.id>b.id?1:0)));
+  return out;
+}
+
+</script>
+<script>
+const SAMPLE_PAYOUTS="payout_id,payout_date,gross,fees,refunds,chargebacks,net\nPO-0001,2025-09-02,1228.48,33.54,56.84,0.00,1138.10\nPO-0002,2025-09-03,1265.90,33.42,0.00,0.00,1232.48\nPO-0003,2025-09-04,1218.08,32.77,0.00,0.00,1185.31\nPO-0004,2025-09-05,1684.06,45.97,0.00,0.00,1638.09\nPO-0005,2025-09-08,2707.57,73.38,81.81,0.00,2552.38\nPO-0006,2025-09-09,1303.08,34.66,0.00,0.00,1268.42\nPO-0007,2025-09-10,1306.18,35.01,0.00,0.00,1271.17\nPO-0008,2025-09-11,1146.76,30.50,0.00,0.00,1116.26\nPO-0009,2025-09-12,1789.85,48.86,30.81,0.00,1710.18\nPO-0010,2025-09-15,3236.85,88.04,0.00,0.00,3148.81\nPO-0011,2025-09-16,1307.88,34.40,0.00,0.00,1273.48\nPO-0012,2025-09-17,1430.13,37.61,0.00,0.00,1392.52\nPO-0013,2025-09-18,1423.26,38.14,0.00,0.00,1385.12\nPO-0014,2025-09-19,1683.66,45.12,0.00,0.00,1638.54\nPO-0015,2025-09-22,3657.80,96.93,26.19,0.00,3534.68\nPO-0016,2025-09-23,1209.41,32.17,0.00,0.00,1177.24\nPO-0017,2025-09-24,1432.59,38.39,0.00,0.00,1394.20\nPO-0018,2025-09-25,1117.57,29.73,0.00,0.00,1087.84\nPO-0019,2025-09-26,1376.81,36.76,77.08,0.00,1262.97\nPO-0020,2025-09-29,2326.24,61.65,0.00,0.00,2264.59\nPO-0021,2025-09-30,1182.61,31.22,0.00,0.00,1151.39\nPO-0022,2025-10-01,1376.26,36.75,0.00,0.00,1339.51\nPO-0023,2025-10-02,1034.32,27.31,0.00,0.00,1007.01\nPO-0024,2025-10-03,1736.85,45.68,0.00,0.00,1691.17\nPO-0025,2025-10-06,3250.67,86.79,0.00,0.00,3163.88\nPO-0026,2025-10-07,1207.30,32.60,0.00,0.00,1174.70\nPO-0027,2025-10-08,1115.70,30.35,27.29,0.00,1058.06\nPO-0028,2025-10-09,1019.98,27.03,0.00,0.00,992.95\nPO-0029,2025-10-10,1207.33,31.99,0.00,0.00,1175.34\nPO-0030,2025-10-14,1304.39,34.31,0.00,0.00,1270.08\nPO-0031,2025-10-15,1117.89,29.51,0.00,0.00,1088.38\nPO-0032,2025-10-16,1334.20,35.09,0.00,0.00,1299.11\nPO-0033,2025-10-17,1827.06,48.60,0.00,0.00,1778.46\nPO-0034,2025-10-20,3384.27,92.05,0.00,0.00,3292.22\nPO-0035,2025-10-21,1243.76,46.02,0.00,0.00,1197.74\nPO-0036,2025-10-22,1154.99,31.30,0.00,0.00,1123.69\nPO-0037,2025-10-23,1106.10,29.20,0.00,0.00,1076.90\nPO-0038,2025-10-24,1802.38,49.20,0.00,47.32,1705.86\nPO-0039,2025-10-27,3424.99,90.76,0.00,0.00,3334.23\nPO-0040,2025-10-28,1339.07,36.15,0.00,0.00,1302.92\nPO-0041,2025-10-29,1131.17,30.77,0.00,0.00,1100.40\nPO-0042,2025-10-30,1271.32,34.71,0.00,0.00,1236.61\nPO-0043,2025-10-31,1365.01,36.45,0.00,0.00,1328.56\nPO-0044,2025-11-03,3462.88,93.50,0.00,0.00,3369.38\nPO-0045,2025-11-04,1235.06,32.98,0.00,0.00,1202.08\nPO-0046,2025-11-05,1157.26,36.11,18.86,0.00,1102.29\nPO-0047,2025-11-06,1325.17,36.18,0.00,0.00,1288.99\nPO-0048,2025-11-07,1696.20,46.31,0.00,0.00,1649.89\nPO-0049,2025-11-10,3478.85,93.23,0.00,0.00,3385.62\nPO-0050,2025-11-12,1141.31,31.16,56.42,0.00,1053.73\nPO-0051,2025-11-13,1410.24,37.51,0.00,0.00,1372.73\nPO-0052,2025-11-14,1278.86,33.89,0.00,0.00,1244.97\nPO-0053,2025-11-17,2484.67,65.84,0.00,0.00,2418.83\nPO-0054,2025-11-18,1427.79,37.55,0.00,0.00,1390.24\nPO-0055,2025-11-19,1269.49,33.39,0.00,0.00,1236.10\nPO-0056,2025-11-20,1578.74,42.31,64.87,0.00,1471.56\nPO-0057,2025-11-21,2353.19,63.54,0.00,0.00,2289.65\nPO-0058,2025-11-24,3592.67,95.92,0.00,0.00,3496.75\nPO-0059,2025-11-25,1720.62,45.42,99.92,0.00,1575.28\nPO-0060,2025-11-26,1677.86,44.46,61.28,0.00,1572.12\nPO-0061,2025-11-28,1902.92,51.00,0.00,0.00,1851.92\nPO-0062,2025-12-01,6996.86,184.02,0.00,0.00,6812.84\nPO-0063,2025-12-02,2371.31,64.03,0.00,0.00,2307.28\nPO-0064,2025-12-03,2130.72,56.25,0.00,0.00,2074.47\nPO-0065,2025-12-04,2849.35,76.65,157.67,0.00,2615.03\nPO-0066,2025-12-05,2706.66,73.08,0.00,0.00,2633.58\nPO-0067,2025-12-08,5368.88,144.42,123.26,0.00,5101.20\nPO-0068,2025-12-09,2603.08,68.98,0.00,0.00,2534.10\nPO-0069,2025-12-10,2676.61,72.54,0.00,154.41,2449.66\nPO-0070,2025-12-11,2141.44,58.25,0.00,0.00,2083.19\nPO-0071,2025-12-12,3303.83,88.87,0.00,0.00,3214.96\nPO-0072,2025-12-15,6298.29,166.90,0.00,0.00,6131.39\nPO-0073,2025-12-16,3147.89,84.99,0.00,0.00,3062.90\nPO-0074,2025-12-17,2939.51,77.60,0.00,0.00,2861.91\nPO-0075,2025-12-18,3178.45,83.91,0.00,0.00,3094.54\nPO-0076,2025-12-19,4005.21,108.54,0.00,0.00,3896.67\nPO-0077,2025-12-22,5927.15,160.03,0.00,0.00,5767.12\nPO-0078,2025-12-23,3107.83,84.22,0.00,0.00,3023.61\nPO-0079,2025-12-24,2505.10,66.13,0.00,0.00,2438.97\nPO-0080,2025-12-26,3543.63,94.61,0.00,0.00,3449.02\nPO-0081,2025-12-29,7821.59,210.40,0.00,0.00,7611.19\nPO-0082,2025-12-30,2253.15,61.06,0.00,0.00,2192.09\nPO-0083,2025-12-31,2526.00,67.44,0.00,0.00,2458.56\nPO-0084,2026-01-02,1300.32,34.33,0.00,0.00,1265.99\nPO-0085,2026-01-05,1913.82,51.67,70.67,0.00,1791.48\nPO-0086,2026-01-06,908.22,24.70,23.08,0.00,860.44\nPO-0087,2026-01-07,919.68,24.74,0.00,0.00,894.94\nPO-0088,2026-01-08,771.07,20.90,0.00,0.00,750.17\nPO-0089,2026-01-09,965.13,25.38,0.00,0.00,939.75\nPO-0090,2026-01-12,2595.25,70.33,95.69,0.00,2429.23\nPO-0091,2026-01-13,791.01,21.52,0.00,0.00,769.49\nPO-0092,2026-01-14,1018.60,27.40,0.00,0.00,991.20\nPO-0093,2026-01-15,885.64,23.29,30.51,0.00,831.84\nPO-0094,2026-01-16,987.86,26.38,0.00,0.00,961.48\nPO-0095,2026-01-20,751.80,19.77,0.00,0.00,732.03\nPO-0096,2026-01-21,1030.38,27.82,0.00,0.00,1002.56\nPO-0097,2026-01-22,798.79,21.57,0.00,0.00,777.22\nPO-0098,2026-01-23,887.57,23.43,9.30,0.00,854.84\nPO-0099,2026-01-26,2574.66,70.03,50.28,0.00,2454.35\nPO-0100,2026-01-27,942.96,25.46,0.00,0.00,917.50\nPO-0101,2026-01-28,1013.42,27.26,0.00,0.00,986.16\nPO-0102,2026-01-29,903.89,24.22,0.00,0.00,879.67\nPO-0103,2026-01-30,1125.17,30.49,0.00,0.00,1094.68\nPO-0104,2026-02-02,3328.83,89.88,190.27,0.00,3048.68\nPO-0105,2026-02-03,1167.54,30.71,0.00,0.00,1136.83\nPO-0106,2026-02-04,1313.61,35.07,0.00,0.00,1278.54\nPO-0107,2026-02-05,1141.12,30.35,0.00,0.00,1110.77\nPO-0108,2026-02-06,1275.54,33.67,0.00,0.00,1241.87\nPO-0109,2026-02-09,2613.28,70.82,0.00,0.00,2542.46\nPO-0110,2026-02-10,1384.00,37.64,0.00,0.00,1346.36\nPO-0111,2026-02-11,1450.94,38.89,0.00,0.00,1412.05\nPO-0112,2026-02-12,1252.68,32.95,0.00,0.00,1219.73\nPO-0113,2026-02-13,1790.56,48.35,0.00,0.00,1742.21\nPO-0114,2026-02-17,1169.49,31.34,25.13,0.00,1113.02\nPO-0115,2026-02-18,1356.51,36.08,0.00,0.00,1301.83\nPO-0116,2026-02-19,1421.93,38.53,0.00,0.00,1383.40\nPO-0117,2026-02-20,1358.25,36.67,0.00,0.00,1321.58\nPO-0118,2026-02-23,3196.76,87.27,0.00,0.00,3109.49\nPO-0119,2026-02-24,1359.79,36.31,0.00,0.00,1323.48\nPO-0120,2026-02-25,1414.28,38.04,29.49,0.00,1346.75\nPO-0121,2026-02-26,1176.87,31.19,0.00,0.00,1145.68\nPO-0122,2026-02-27,1513.46,40.56,42.30,0.00,1430.60\nPO-0123,2026-03-02,2772.22,72.91,61.96,0.00,2637.35\nPO-0124,2026-03-03,1203.04,31.64,0.00,0.00,1171.40\nPO-0125,2026-03-04,1468.49,39.65,0.00,176.88,1251.96\nPO-0126,2026-03-05,1114.30,29.53,0.00,0.00,1084.77\nPO-0127,2026-03-06,1651.99,44.27,19.28,0.00,1588.44\nPO-0128,2026-03-09,2488.43,67.69,0.00,0.00,2420.74\nPO-0129,2026-03-10,1148.86,31.02,0.00,0.00,1117.84\nPO-0130,2026-03-11,1217.09,32.74,0.00,0.00,1184.35\nPO-0131,2026-03-12,1471.68,38.71,0.00,0.00,1432.97\nPO-0132,2026-03-13,1576.16,42.40,0.00,0.00,1533.76\nPO-0133,2026-03-16,2908.09,76.77,96.83,0.00,2734.49\nPO-0134,2026-03-17,1093.94,29.21,0.00,0.00,1064.73\nPO-0135,2026-03-18,1146.75,30.96,0.00,0.00,1115.79\nPO-0136,2026-03-19,1434.07,39.01,0.00,0.00,1395.06\nPO-0137,2026-03-20,1591.68,41.86,0.00,0.00,1549.82\nPO-0138,2026-03-23,2830.04,75.28,0.00,0.00,2754.76\nPO-0139,2026-03-24,1343.97,36.69,0.00,0.00,1307.28\nPO-0140,2026-03-25,1353.06,35.59,0.00,128.66,1188.81\nPO-0141,2026-03-26,1192.81,31.61,0.00,0.00,1161.20\nPO-0142,2026-03-27,1451.38,38.32,0.00,0.00,1413.06\nPO-0143,2026-03-30,2621.40,69.47,0.00,0.00,2551.93\nPO-0144,2026-03-31,1269.88,46.86,0.00,0.00,1223.02\nPO-0145,2026-04-01,1174.05,31.58,0.00,0.00,1142.47\nPO-0146,2026-04-02,1139.71,31.11,44.70,0.00,1063.90\nPO-0147,2026-04-03,1663.80,43.76,17.59,0.00,1602.45\nPO-0148,2026-04-06,2708.42,73.67,0.00,0.00,2634.75\nPO-0149,2026-04-07,1073.56,28.56,0.00,0.00,1045.00\nPO-0150,2026-04-08,1055.24,28.17,0.00,0.00,\"$1,027.07 \"\nPO-0151,2026-04-09,1437.45,38.24,0.00,0.00,1399.21\nPO-0152,2026-04-10,1595.31,42.59,0.00,0.00,1552.72\nPO-0153,2026-04-13,3087.35,83.36,0.00,0.00,3003.99\nPO-0154,2026-04-14,1044.47,27.47,0.00,0.00,1017.00\nPO-0155,2026-04-15,1395.91,37.69,0.00,0.00,1358.22\nPO-0156,2026-04-16,1300.61,34.60,0.00,0.00,1266.01\nPO-0157,2026-04-17,1458.24,39.23,0.00,0.00,1419.01\nPO-0158,2026-04-20,3546.88,93.99,0.00,0.00,3452.89\nPO-0159,2026-04-21,1196.43,31.59,0.00,0.00,1164.84\nPO-0160,2026-04-22,971.30,26.52,0.00,0.00,944.78\nPO-0161,2026-04-23,1447.92,38.23,0.00,0.00,1409.69\nPO-0162,2026-04-24,1536.79,41.19,0.00,0.00,1495.60\nPO-0163,2026-04-27,2862.58,77.00,0.00,0.00,2785.58\nPO-0164,2026-04-28,1083.07,29.57,0.00,0.00,1053.50\nPO-0165,2026-04-29,967.07,30.46,0.00,0.00,936.61\nPO-0166,2026-04-30,1350.29,36.59,31.77,0.00,1281.93\nPO-0167,2026-05-01,1421.75,38.67,0.00,0.00,1383.08\nPO-0168,2026-05-04,2472.36,67.50,138.05,0.00,2266.81\nPO-0169,2026-05-05,1239.64,33.35,0.00,0.00,1206.29\nPO-0170,2026-05-06,1047.94,28.08,0.00,0.00,1019.86\nPO-0171,2026-05-07,1223.22,33.39,0.00,0.00,1189.83\nPO-0172,2026-05-08,1432.46,38.82,0.00,0.00,1393.64\nPO-0173,2026-05-11,2556.51,69.54,0.00,0.00,2486.97\nPO-0174,2026-05-12,1461.92,38.45,0.00,0.00,1423.47\nPO-0175,2026-05-13,1106.47,29.10,0.00,0.00,1077.37\nPO-0176,2026-05-14,1477.77,39.75,0.00,0.00,1438.02\nPO-0177,2026-05-15,1298.63,34.28,0.00,0.00,1264.35\nPO-0178,2026-05-18,2951.64,79.69,0.00,216.55,2655.40\nPO-0179,2026-05-19,967.06,26.40,0.00,0.00,940.66\nPO-0180,2026-05-20,1163.42,31.30,0.00,0.00,1132.12\nPO-0181,2026-05-21,1286.67,34.10,0.00,0.00,1252.57\nPO-0182,2026-05-22,1782.23,48.12,0.00,0.00,1734.11\nPO-0183,2026-05-26,1348.87,36.42,0.00,0.00,1312.45\nPO-0184,2026-05-27,1318.13,35.19,0.00,0.00,1282.94\nPO-0185,2026-05-28,1348.97,35.48,0.00,0.00,1313.49\nPO-0186,2026-05-29,1454.21,39.70,0.00,0.00,1414.51\nPO-0187,2026-06-01,2891.74,83.57,0.00,0.00,2808.17\nPO-0188,2026-06-02,1246.07,37.13,21.73,0.00,1187.21\nPO-0189,2026-06-03,1191.75,35.04,0.00,0.00,1156.71\nPO-0190,2026-06-04,1183.11,35.37,70.14,0.00,1077.60\nPO-0191,2026-06-05,1692.20,49.58,86.07,0.00,1556.55\nPO-0192,2026-06-08,2429.06,71.17,98.48,0.00,2259.41\nPO-0193,2026-06-09,963.49,27.94,0.00,0.00,935.55\nPO-0194,2026-06-10,1067.70,31.39,0.00,0.00,1036.31\nPO-0195,2026-06-11,1445.94,43.09,18.59,0.00,1384.26\nPO-0196,2026-06-12,1820.05,54.06,0.00,0.00,1765.99\nPO-0197,2026-06-15,2588.85,76.63,0.00,0.00,2512.22\nPO-0198,2026-06-16,1154.25,33.36,0.00,0.00,1120.89\nPO-0199,2026-06-17,1097.28,31.71,0.00,0.00,1065.57\nPO-0200,2026-06-18,1449.70,42.19,59.69,0.00,1347.82\nPO-0201,2026-06-22,3726.75,108.82,0.00,0.00,3617.93\nPO-0202,2026-06-23,1274.48,37.47,0.00,0.00,1237.01\nPO-0203,2026-06-24,1190.46,34.64,0.00,0.00,1155.82\nPO-0204,2026-06-25,1029.75,30.48,0.00,0.00,999.27\nPO-0205,2026-06-26,1235.78,35.96,0.00,0.00,1199.82\nPO-0206,2026-06-29,2822.19,83.82,0.00,0.00,2738.37\nPO-0207,2026-06-30,1447.33,43.28,24.09,0.00,1379.96\nPO-0208,2026-07-01,1471.85,42.98,0.00,0.00,1428.87\nPO-0209,2026-07-02,1094.79,32.08,36.77,0.00,1025.94\nPO-0210,2026-07-06,2501.54,72.79,0.00,147.88,2280.87\nPO-0211,2026-07-07,1313.09,38.21,48.23,0.00,1226.65\nPO-0212,2026-07-08,1311.41,37.90,0.00,0.00,1273.51\nPO-0213,2026-07-09,1173.71,34.15,0.00,0.00,1139.56\nPO-0214,2026-07-10,1816.70,54.32,83.74,0.00,1678.64\nPO-0215,2026-07-13,2788.82,82.83,114.87,0.00,2591.12\nPO-0216,2026-07-14,1347.84,39.36,0.00,0.00,1308.48\nPO-0217,2026-07-15,1043.89,30.38,0.00,0.00,1013.51\nPO-0218,2026-07-16,1110.87,32.55,0.00,0.00,1078.32\nPO-0219,2026-07-17,1714.94,50.76,0.00,0.00,1664.18\nPO-0220,2026-07-20,2979.53,86.41,0.00,0.00,2893.12\nPO-0221,2026-07-21,1089.70,32.26,0.00,0.00,1057.44\nPO-0222,2026-07-22,98.00,2.88,0.00,284.57,-189.45\nPO-0223,2026-07-23,1219.17,35.60,0.00,0.00,1183.57\nPO-0224,2026-07-24,1607.69,47.11,0.00,0.00,1560.58\nPO-0225,2026-07-27,2698.61,79.07,0.00,0.00,2619.54\nPO-0226,2026-07-28,1366.05,40.57,0.00,0.00,1325.48\nPO-0227,2026-07-29,1103.12,32.65,0.00,0.00,1070.47\nPO-0228,2026-07-30,1336.22,39.95,0.00,0.00,1296.27\nPO-0229,2026-07-31,1333.39,39.34,0.00,0.00,1294.05\nPO-0230,2026-08-03,3494.77,101.70,0.00,0.00,3393.07\nPO-0231,2026-08-04,1097.50,32.49,0.00,0.00,1065.01\nPO-0232,2026-08-05,965.86,28.88,0.00,0.00,936.98\nPO-0233,2026-08-06,1070.03,30.92,0.00,0.00,1039.11\nPO-0234,2026-08-07,1790.24,53.53,55.93,129.11,1551.67\nPO-0235,2026-08-10,2971.12,87.95,0.00,0.00,2883.17\nPO-0236,2026-08-11,1128.51,33.29,0.00,0.00,1095.22\nPO-0237,2026-08-12,1078.78,40.13,0.00,0.00,1038.65\nPO-0238,2026-08-13,1403.04,41.25,71.98,0.00,1289.81\nPO-0239,2026-08-14,1608.44,46.64,0.00,0.00,1561.80\nPO-0240,2026-08-17,3354.88,98.97,0.00,0.00,3255.91\nPO-0241,2026-08-18,1210.63,35.71,41.78,0.00,1133.14\nPO-0242,2026-08-19,1222.46,36.31,0.00,0.00,1186.15\nPO-0243,2026-08-20,1379.23,41.24,0.00,132.43,1205.56\nPO-0244,2026-08-21,1421.24,41.64,0.00,0.00,1379.60\nPO-0245,2026-08-24,3414.52,99.02,0.00,0.00,3315.50\nPO-0246,2026-08-25,1221.73,35.43,0.00,0.00,1186.30\nPO-0247,2026-08-26,1138.88,33.71,0.00,0.00,1105.17\nPO-0248,2026-08-27,965.05,27.89,0.00,0.00,937.16\nPO-0249,2026-08-28,1479.76,43.65,0.00,0.00,1436.11\nPO-0250,2026-08-31,2617.80,77.75,0.00,0.00,2540.05\nPO-0251,2026-09-01,1445.99,42.51,0.00,0.00,1403.48\nPO-0252,2026-09-02,1347.27,39.07,74.51,0.00,1233.69\nPO-0253,2026-09-03,1315.91,38.42,0.00,0.00,1277.49\nPO-0254,2026-09-04,1757.81,51.15,0.00,0.00,1706.66\nPO-0255,2026-09-08,1223.34,36.46,0.00,0.00,1186.88\nPO-0256,2026-09-09,1235.18,36.44,74.04,0.00,1124.70\nPO-0257,2026-09-10,1048.53,31.35,0.00,0.00,1017.18\nPO-0258,2026-09-11,1444.50,42.76,46.86,0.00,1354.88\nPO-0259,2026-09-14,3468.31,100.93,81.63,0.00,3285.75\nPO-0260,2026-09-15,1104.20,33.02,0.00,0.00,1071.18\nPO-0261,2026-09-16,1415.67,41.62,0.00,0.00,1374.05\nPO-0262,2026-09-17,1180.33,34.70,0.00,0.00,1145.63\nPO-0263,2026-09-18,1836.16,53.98,0.00,0.00,1782.18\nPO-0264,2026-09-21,2647.59,77.31,0.00,0.00,2570.28\nPO-0265,2026-09-22,1025.02,30.03,0.00,0.00,994.99\nPO-0266,2026-09-23,1138.68,33.02,0.00,0.00,1105.66\nPO-0267,2026-09-24,1232.37,36.11,0.00,0.00,1196.26\nPO-0268,2026-09-25,1274.50,37.09,0.00,0.00,1237.41\nPO-0269,2026-09-28,3090.06,90.85,0.00,117.63,2881.58\nPO-0270,2026-09-29,1145.56,33.68,0.00,0.00,1111.88\nPO-0271,2026-09-30,1227.11,35.83,0.00,0.00,1191.28\nPO-0272,2026-10-01,974.56,28.36,0.00,86.15,860.05\nPO-0273,2026-10-02,1334.79,39.38,0.00,0.00,1295.41\nPO-0274,2026-10-05,2910.96,85.00,0.00,0.00,2825.96\nPO-0275,2026-10-06,1380.15,40.99,72.00,0.00,1267.16\nPO-0276,2026-10-07,1298.79,38.05,0.00,0.00,1268.16\nPO-0277,2026-10-08,1286.33,38.08,0.00,0.00,1248.25\nPO-0278,2026-10-09,1273.04,37.55,0.00,0.00,1235.49\nPO-0279,2026-10-13,1063.71,31.17,0.00,0.00,1032.54\nPO-0280,2026-10-14,1281.16,40.61,0.00,0.00,1240.55\nPO-0281,2026-10-15,1193.00,35.55,0.00,0.00,1157.45\nPO-0282,2026-10-16,1775.43,51.67,0.00,0.00,1723.76\nPO-0283,2026-10-19,3309.08,98.28,0.00,0.00,3210.80\nPO-0284,2026-10-20,1005.87,29.47,0.00,0.00,976.40\nPO-0285,2026-10-21,1247.96,36.32,0.00,0.00,1211.64\nPO-0286,2026-10-22,1220.64,36.50,0.00,0.00,1184.14\nPO-0287,2026-10-23,1752.85,51.01,0.00,0.00,1701.84\nPO-0288,2026-10-26,3193.05,94.51,0.00,0.00,3098.54\nPO-0289,2026-10-27,1116.25,33.26,0.00,0.00,1082.99\nPO-0290,2026-10-28,1119.18,33.35,0.00,0.00,1085.83\nPO-0291,2026-10-29,1307.16,38.30,0.00,0.00,1268.86\nPO-0292,2026-10-30,1691.49,49.22,0.00,0.00,1642.27\nPO-0293,2026-11-02,3514.75,103.33,63.75,0.00,3347.67\nPO-0294,2026-11-03,1206.70,35.60,0.00,0.00,1171.10\nPO-0295,2026-11-04,1099.86,32.45,0.00,0.00,1067.41\nPO-0296,2026-11-05,1028.53,30.14,0.00,0.00,998.39\nPO-0297,2026-11-06,1786.90,52.18,77.63,0.00,1657.09\nPO-0298,2026-11-09,3096.98,89.50,0.00,0.00,3007.48\nPO-0299,2026-11-10,1426.14,42.21,0.00,0.00,1383.93\nPO-0300,2026-11-12,1448.13,42.43,0.00,0.00,1405.70\nPO-0301,2026-11-13,1448.95,41.87,0.00,0.00,1407.08\nPO-0302,2026-11-16,3147.14,92.84,0.00,0.00,3054.30\nPO-0303,2026-11-17,1317.67,38.87,0.00,0.00,1278.80\nPO-0304,2026-11-18,1097.83,32.28,0.00,0.00,1065.55\nPO-0305,2026-11-19,1329.81,39.76,0.00,0.00,1290.05\nPO-9001,2026-02-30,1240.55,33.25,0.00,0.00,1207.30\nPO-9002,2026-08-27,\u2014,0.00,0.00,0.00,\u2014\nPO-0270,2026-09-29,1145.56,33.68,0.00,0.00,1111.88\n";
+const SAMPLE_BANK="date,description,amount\n11/31/2026,CARDPROC DEPOSIT CBFX-4471,912.40\n2025-09-03,CARDPROC DEPOSIT CBFX-4471,1138.10\n2025-09-04,CARDPROC DEPOSIT CBFX-4471,1232.48\n2025-09-05,CARDPROC DEPOSIT CBFX-4471,1185.31\n2025-09-05,PAYROLL RUN COBBLEFOX BOOKS,-4122.82\n2025-09-08,CARDPROC DEPOSIT CBFX-4471,1638.09\n2025-09-09,CARDPROC DEPOSIT CBFX-4471,2552.38\n2025-09-10,CARDPROC DEPOSIT CBFX-4471,1268.42\n2025-09-11,CARDPROC DEPOSIT CBFX-4471,1271.17\n2025-09-12,CARDPROC DEPOSIT CBFX-4471,1116.26\n2025-09-15,CARDPROC DEPOSIT CBFX-4471,1710.18\n2025-09-15,CARD PROCESSING SUPPLIES CO,-42.00\n2025-09-16,CARDPROC DEPOSIT CBFX-4471,3148.81\n2025-09-17,CARDPROC DEPOSIT CBFX-4471,1273.48\n2025-09-18,CARDPROC DEPOSIT CBFX-4471,1392.52\n2025-09-19,CARDPROC DEPOSIT CBFX-4471,1385.12\n2025-09-20,PAYROLL RUN COBBLEFOX BOOKS,-3967.52\n2025-09-22,CARDPROC DEPOSIT CBFX-4471,1638.54\n2025-09-23,CARDPROC DEPOSIT CBFX-4471,3534.68\n2025-09-24,CARDPROC DEPOSIT CBFX-4471,1177.24\n2025-09-25,CARDPROC DEPOSIT CBFX-4471,1394.20\n2025-09-26,CARDPROC DEPOSIT CBFX-4471,1087.84\n2025-09-29,CARDPROC DEPOSIT CBFX-4471,1262.97\n2025-09-30,CARDPROC DEPOSIT CBFX-4471,2264.59\n2025-10-01,CARDPROC DEPOSIT CBFX-4471,1151.39\n2025-10-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2025-10-02,CARDPROC DEPOSIT CBFX-4471,1339.51\n2025-10-03,CARDPROC DEPOSIT CBFX-4471,1007.01\n2025-10-05,PAYROLL RUN COBBLEFOX BOOKS,-4484.05\n2025-10-06,CARDPROC DEPOSIT CBFX-4471,1691.17\n2025-10-07,CARDPROC DEPOSIT CBFX-4471,3163.88\n2025-10-08,CARDPROC DEPOSIT CBFX-4471,1174.70\n2025-10-09,CARDPROC DEPOSIT CBFX-4471,1058.06\n2025-10-10,CARDPROC DEPOSIT CBFX-4471,992.95\n2025-10-14,CARDPROC DEPOSIT CBFX-4471,1175.34\n2025-10-15,CARDPROC DEPOSIT CBFX-4471,1270.08\n2025-10-15,CARD PROCESSING SUPPLIES CO,-42.00\n2025-10-16,CARDPROC DEPOSIT CBFX-4471,1088.38\n2025-10-17,CARDPROC DEPOSIT CBFX-4471,1299.11\n2025-10-20,CARDPROC DEPOSIT CBFX-4471,1778.46\n2025-10-20,PAYROLL RUN COBBLEFOX BOOKS,-4348.00\n2025-10-21,CARDPROC DEPOSIT CBFX-4471,3292.22\n2025-10-22,CARDPROC DEPOSIT CBFX-4471,1197.74\n2025-10-23,CARDPROC DEPOSIT CBFX-4471,1123.69\n2025-10-24,CARDPROC DEPOSIT CBFX-4471,1076.90\n2025-10-27,CARDPROC DEPOSIT CBFX-4471,1705.86\n2025-10-28,CARDPROC DEPOSIT CBFX-4471,3334.23\n2025-10-29,CARDPROC DEPOSIT CBFX-4471,1302.92\n2025-10-29,CHECK #1268,-246.94\n2025-10-30,CARDPROC DEPOSIT CBFX-4471,1100.40\n2025-10-31,CARDPROC DEPOSIT CBFX-4471,1236.61\n2025-11-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2025-11-03,CARDPROC DEPOSIT CBFX-4471,1328.56\n2025-11-04,CARDPROC DEPOSIT CBFX-4471,3369.38\n2025-11-05,CARDPROC DEPOSIT CBFX-4471,1202.08\n2025-11-05,PAYROLL RUN COBBLEFOX BOOKS,-4028.87\n2025-11-06,CARDPROC DEPOSIT CBFX-4471,1102.29\n2025-11-07,CARDPROC DEPOSIT CBFX-4471,1288.99\n2025-11-10,CARDPROC DEPOSIT CBFX-4471,1649.89\n2025-11-12,CARDPROC DEPOSIT CBFX-4471,3385.62\n2025-11-13,CARDPROC DEPOSIT CBFX-4471,1053.73\n2025-11-14,CARDPROC DEPOSIT CBFX-4471,1372.73\n2025-11-15,CARD PROCESSING SUPPLIES CO,-42.00\n2025-11-17,CARDPROC DEPOSIT CBFX-4471,1244.97\n2025-11-18,CARDPROC DEPOSIT CBFX-4471,2418.83\n2025-11-19,CARDPROC DEPOSIT CBFX-4471,1390.24\n2025-11-20,CARDPROC DEPOSIT CBFX-4471,1236.10\n2025-11-20,PAYROLL RUN COBBLEFOX BOOKS,-4187.98\n2025-11-21,CARDPROC DEPOSIT CBFX-4471,1471.56\n2025-11-24,CARDPROC DEPOSIT CBFX-4471,2289.65\n2025-11-25,CARDPROC DEPOSIT CBFX-4471,3496.75\n2025-11-26,CARDPROC DEPOSIT CBFX-4471,1575.28\n2025-11-28,CARDPROC DEPOSIT CBFX-4471,1572.12\n2025-12-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2025-12-02,CARDPROC DEPOSIT CBFX-4471,6812.84\n2025-12-03,CARDPROC DEPOSIT CBFX-4471,1851.92\n2025-12-03,CARDPROC DEPOSIT CBFX-4471,2307.28\n2025-12-04,CARDPROC DEPOSIT CBFX-4471,2074.47\n2025-12-05,CARDPROC DEPOSIT CBFX-4471,2615.03\n2025-12-05,PAYROLL RUN COBBLEFOX BOOKS,-3910.73\n2025-12-08,CARDPROC DEPOSIT CBFX-4471,2633.58\n2025-12-09,CARDPROC DEPOSIT CBFX-4471,5101.20\n2025-12-10,CARDPROC DEPOSIT CBFX-4471,2534.10\n2025-12-10,CHECK #1348,-217.16\n2025-12-11,CARDPROC DEPOSIT CBFX-4471,2449.66\n2025-12-12,CARDPROC DEPOSIT CBFX-4471,2083.19\n2025-12-15,CARDPROC DEPOSIT CBFX-4471,3214.96\n2025-12-15,CARD PROCESSING SUPPLIES CO,-42.00\n2025-12-17,CARDPROC DEPOSIT CBFX-4471,3062.90\n2025-12-18,CARDPROC DEPOSIT CBFX-4471,2861.91\n2025-12-19,CARDPROC DEPOSIT CBFX-4471,3094.54\n2025-12-20,PAYROLL RUN COBBLEFOX BOOKS,-4431.04\n2025-12-22,CARDPROC DEPOSIT CBFX-4471,3896.67\n2025-12-23,CARDPROC DEPOSIT CBFX-4471,5767.12\n2025-12-29,CARDPROC DEPOSIT CBFX-4471,5462.58\n2025-12-29,CARDPROC DEPOSIT CBFX-4471,3449.02\n2025-12-30,CARDPROC DEPOSIT CBFX-4471,7611.19\n2025-12-31,CARDPROC DEPOSIT CBFX-4471,2192.09\n2026-01-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2026-01-02,CARDPROC DEPOSIT CBFX-4471,2458.56\n2026-01-05,CARDPROC DEPOSIT CBFX-4471,1265.99\n2026-01-05,PAYROLL RUN COBBLEFOX BOOKS,-3937.97\n2026-01-06,CARDPROC DEPOSIT CBFX-4471,1791.48\n2026-01-07,CHECK #1470,-498.59\n2026-01-08,CARDPROC DEPOSIT CBFX-4471,894.94\n2026-01-09,CARDPROC DEPOSIT CBFX-4471,750.17\n2026-01-12,CARDPROC DEPOSIT CBFX-4471,860.44\n2026-01-12,CARDPROC DEPOSIT CBFX-4471,939.75\n2026-01-13,CARDPROC DEPOSIT CBFX-4471,2429.23\n2026-01-14,CARDPROC DEPOSIT CBFX-4471,769.49\n2026-01-15,CARDPROC DEPOSIT CBFX-4471,991.20\n2026-01-15,CARD PROCESSING SUPPLIES CO,-42.00\n2026-01-16,CARDPROC DEPOSIT CBFX-4471,831.84\n2026-01-20,CARDPROC DEPOSIT CBFX-4471,961.48\n2026-01-20,PAYROLL RUN COBBLEFOX BOOKS,-3928.94\n2026-01-21,CARDPROC DEPOSIT CBFX-4471,732.03\n2026-01-22,CARDPROC DEPOSIT CBFX-4471,1002.56\n2026-01-23,CARDPROC DEPOSIT CBFX-4471,777.22\n2026-01-26,CARDPROC DEPOSIT CBFX-4471,854.84\n2026-01-27,CARDPROC DEPOSIT CBFX-4471,2454.35\n2026-01-28,CARDPROC DEPOSIT CBFX-4471,917.50\n2026-01-29,CARDPROC DEPOSIT CBFX-4471,986.16\n2026-01-30,CARDPROC DEPOSIT CBFX-4471,879.67\n2026-02-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2026-02-02,CARDPROC DEPOSIT CBFX-4471,1094.68\n2026-02-03,CARDPROC DEPOSIT CBFX-4471,3048.68\n2026-02-04,CARDPROC DEPOSIT CBFX-4471,1136.83\n2026-02-05,CARDPROC DEPOSIT CBFX-4471,1278.54\n2026-02-05,PAYROLL RUN COBBLEFOX BOOKS,-4059.63\n2026-02-06,CARDPROC DEPOSIT CBFX-4471,1110.77\n2026-02-09,CARDPROC DEPOSIT CBFX-4471,1241.87\n2026-02-10,CARDPROC DEPOSIT CBFX-4471,2542.46\n2026-02-11,CARDPROC DEPOSIT CBFX-4471,1346.36\n2026-02-11,CHECK #1488,-531.50\n2026-02-12,CARDPROC DEPOSIT CBFX-4471,1412.05\n2026-02-12,CARDPROC DEPOSIT CBFX-4471,1412.05\n2026-02-13,CARDPROC DEPOSIT CBFX-4471,1219.73\n2026-02-15,CARD PROCESSING SUPPLIES CO,-42.00\n2026-02-17,CARDPROC DEPOSIT CBFX-4471,1742.21\n2026-02-18,CARDPROC DEPOSIT CBFX-4471,1113.02\n2026-02-19,CARDPROC DEPOSIT CBFX-4471,1301.83\n2026-02-20,CARDPROC DEPOSIT CBFX-4471,1383.40\n2026-02-20,PAYROLL RUN COBBLEFOX BOOKS,-4307.83\n2026-02-23,CARDPROC DEPOSIT CBFX-4471,1321.58\n2026-02-24,CARDPROC DEPOSIT CBFX-4471,3109.49\n2026-02-25,CARDPROC DEPOSIT CBFX-4471,1323.48\n2026-02-26,CARDPROC DEPOSIT CBFX-4471,1346.75\n2026-02-27,CARDPROC DEPOSIT CBFX-4471,1145.68\n2026-03-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2026-03-02,CARDPROC DEPOSIT CBFX-4471,1430.60\n2026-03-03,CARDPROC DEPOSIT CBFX-4471,2637.35\n2026-03-04,CARDPROC DEPOSIT CBFX-4471,1171.40\n2026-03-05,CARDPROC DEPOSIT CBFX-4471,1251.96\n2026-03-05,PAYROLL RUN COBBLEFOX BOOKS,-4227.76\n2026-03-06,CARDPROC DEPOSIT CBFX-4471,1084.77\n2026-03-09,CARDPROC DEPOSIT CBFX-4471,1588.44\n2026-03-10,CARDPROC DEPOSIT CBFX-4471,2120.74\n2026-03-11,CARDPROC DEPOSIT CBFX-4471,1117.84\n2026-03-12,CARDPROC DEPOSIT CBFX-4471,1184.35\n2026-03-13,CARDPROC DEPOSIT CBFX-4471,1432.97\n2026-03-15,CARD PROCESSING SUPPLIES CO,-42.00\n2026-03-16,CARDPROC DEPOSIT CBFX-4471,1533.76\n2026-03-17,CARDPROC DEPOSIT CBFX-4471,2734.49\n2026-03-18,CARDPROC DEPOSIT CBFX-4471,1064.73\n2026-03-18,CHECK #1242,-411.17\n2026-03-19,CARDPROC DEPOSIT CBFX-4471,1115.79\n2026-03-20,CARDPROC DEPOSIT CBFX-4471,1395.06\n2026-03-20,PAYROLL RUN COBBLEFOX BOOKS,-4187.28\n2026-03-23,CARDPROC DEPOSIT CBFX-4471,1549.82\n2026-03-24,CARDPROC DEPOSIT CBFX-4471,2754.76\n2026-03-25,CARDPROC DEPOSIT CBFX-4471,1307.28\n2026-03-25,CHECK #1819,-504.29\n2026-03-26,CARDPROC DEPOSIT CBFX-4471,1188.81\n2026-03-27,CARDPROC DEPOSIT CBFX-4471,1161.20\n2026-03-30,CARDPROC DEPOSIT CBFX-4471,1413.06\n2026-03-31,CARDPROC DEPOSIT CBFX-4471,2551.93\n2026-04-01,CARDPROC DEPOSIT CBFX-4471,1223.02\n2026-04-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2026-04-02,CARDPROC DEPOSIT CBFX-4471,1142.47\n2026-04-03,CARDPROC DEPOSIT CBFX-4471,1063.90\n2026-04-05,PAYROLL RUN COBBLEFOX BOOKS,-4419.10\n2026-04-06,CARDPROC DEPOSIT CBFX-4471,1602.45\n2026-04-07,CARDPROC DEPOSIT CBFX-4471,2634.75\n2026-04-08,CARDPROC DEPOSIT CBFX-4471,1045.00\n2026-04-08,CHECK #1287,-773.64\n2026-04-09,CARDPROC DEPOSIT CBFX-4471,1027.07\n2026-04-10,CARDPROC DEPOSIT CBFX-4471,1399.21\n2026-04-13,CARDPROC DEPOSIT CBFX-4471,1552.72\n2026-04-14,CARDPROC DEPOSIT CBFX-4471,3003.99\n2026-04-15,CARDPROC DEPOSIT CBFX-4471,1017.00\n2026-04-15,CARD PROCESSING SUPPLIES CO,-42.00\n2026-04-16,CARDPROC DEPOSIT CBFX-4471,1358.22\n2026-04-17,CARDPROC DEPOSIT CBFX-4471,1266.01\n2026-04-20,CARDPROC DEPOSIT CBFX-4471,1419.01\n2026-04-20,PAYROLL RUN COBBLEFOX BOOKS,-4228.96\n2026-04-21,CARDPROC DEPOSIT CBFX-4471,3452.89\n2026-04-22,CARDPROC DEPOSIT CBFX-4471,1164.54\n2026-04-22,CHECK #1415,-660.99\n2026-04-23,CARDPROC DEPOSIT CBFX-4471,944.78\n2026-04-24,CARDPROC DEPOSIT CBFX-4471,1409.69\n2026-04-27,CARDPROC DEPOSIT CBFX-4471,1495.60\n2026-04-28,CARDPROC DEPOSIT CBFX-4471,2785.58\n2026-04-29,CARDPROC DEPOSIT CBFX-4471,1053.50\n2026-04-30,CARDPROC DEPOSIT CBFX-4471,936.61\n2026-05-01,CARDPROC DEPOSIT CBFX-4471,1281.93\n2026-05-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2026-05-04,CARDPROC DEPOSIT CBFX-4471,1383.08\n2026-05-05,CARDPROC DEPOSIT CBFX-4471,2266.81\n2026-05-05,PAYROLL RUN COBBLEFOX BOOKS,-3940.39\n2026-05-06,CARDPROC DEPOSIT CBFX-4471,1206.29\n2026-05-06,CARDPROC DEPOSIT CBFX-4471,1104.33\n2026-05-07,CARDPROC DEPOSIT CBFX-4471,1019.86\n2026-05-08,CARDPROC DEPOSIT CBFX-4471,1189.83\n2026-05-11,CARDPROC DEPOSIT CBFX-4471,1393.64\n2026-05-12,CARDPROC DEPOSIT CBFX-4471,2486.97\n2026-05-13,CARDPROC DEPOSIT CBFX-4471,1423.47\n2026-05-14,CARDPROC DEPOSIT CBFX-4471,1077.37\n2026-05-15,CARDPROC DEPOSIT CBFX-4471,1438.02\n2026-05-15,CARD PROCESSING SUPPLIES CO,-42.00\n2026-05-18,CARDPROC DEPOSIT CBFX-4471,1264.35\n2026-05-19,CARDPROC DEPOSIT CBFX-4471,2655.40\n2026-05-20,CARDPROC DEPOSIT CBFX-4471,940.66\n2026-05-20,PAYROLL RUN COBBLEFOX BOOKS,-4064.66\n2026-05-21,CARDPROC DEPOSIT CBFX-4471,1132.12\n2026-05-22,CARDPROC DEPOSIT CBFX-4471,1252.57\n2026-05-26,CARDPROC DEPOSIT CBFX-4471,1734.11\n2026-05-27,CARDPROC DEPOSIT CBFX-4471,1312.45\n2026-05-27,CHECK #1517,-906.97\n2026-05-28,CARDPROC DEPOSIT CBFX-4471,1282.94\n2026-05-29,CARDPROC DEPOSIT CBFX-4471,1313.49\n2026-06-01,CARDPROC DEPOSIT CBFX-4471,1414.51\n2026-06-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2026-06-02,CARDPROC DEPOSIT CBFX-4471,2808.17\n2026-06-03,CARDPROC DEPOSIT CBFX-4471,1187.21\n2026-06-04,CARDPROC DEPOSIT CBFX-4471,1156.71\n2026-06-05,CARDPROC DEPOSIT CBFX-4471,1077.60\n2026-06-05,PAYROLL RUN COBBLEFOX BOOKS,-4206.70\n2026-06-08,CARDPROC DEPOSIT CBFX-4471,1556.55\n2026-06-09,CARDPROC DEPOSIT CBFX-4471,2259.41\n2026-06-10,CARDPROC DEPOSIT CBFX-4471,935.55\n2026-06-11,CARDPROC DEPOSIT CBFX-4471,1036.31\n2026-06-12,CARDPROC DEPOSIT CBFX-4471,1384.26\n2026-06-15,CARDPROC DEPOSIT CBFX-4471,1765.99\n2026-06-15,CARD PROCESSING SUPPLIES CO,-42.00\n2026-06-16,CARDPROC DEPOSIT CBFX-4471,2512.22\n2026-06-17,CARDPROC DEPOSIT CBFX-4471,1120.89\n2026-06-18,CARDPROC DEPOSIT CBFX-4471,1065.57\n2026-06-20,PAYROLL RUN COBBLEFOX BOOKS,-3988.80\n2026-06-22,CARDPROC DEPOSIT CBFX-4471,1347.82\n2026-06-23,CARDPROC DEPOSIT CBFX-4471,3617.93\n2026-06-24,CARDPROC DEPOSIT CBFX-4471,1237.01\n2026-06-24,CHECK #1336,-522.45\n2026-06-25,CARDPROC DEPOSIT CBFX-4471,1155.82\n2026-06-26,CARDPROC DEPOSIT CBFX-4471,999.27\n2026-06-29,CARDPROC DEPOSIT CBFX-4471,1199.82\n2026-06-30,CARDPROC DEPOSIT CBFX-4471,2738.37\n2026-07-01,CARDPROC DEPOSIT CBFX-4471,1379.96\n2026-07-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2026-07-02,CARDPROC DEPOSIT CBFX-4471,1428.87\n2026-07-05,PAYROLL RUN COBBLEFOX BOOKS,-4426.68\n2026-07-06,CARDPROC DEPOSIT CBFX-4471,1025.94\n2026-07-07,CARDPROC DEPOSIT CBFX-4471,2280.87\n2026-07-08,CARDPROC DEPOSIT CBFX-4471,1226.65\n2026-07-09,CARDPROC DEPOSIT CBFX-4471,1273.51\n2026-07-10,CARDPROC DEPOSIT CBFX-4471,1139.04\n2026-07-13,CARDPROC DEPOSIT CBFX-4471,1678.64\n2026-07-14,CARDPROC DEPOSIT CBFX-4471,2591.12\n2026-07-15,CARDPROC DEPOSIT CBFX-4471,1308.48\n2026-07-15,CARD PROCESSING SUPPLIES CO,-42.00\n2026-07-16,CARDPROC DEPOSIT CBFX-4471,1013.51\n2026-07-17,CARDPROC DEPOSIT CBFX-4471,1078.32\n2026-07-20,CARDPROC DEPOSIT CBFX-4471,1664.18\n2026-07-20,PAYROLL RUN COBBLEFOX BOOKS,-3987.01\n2026-07-21,CARDPROC DEPOSIT CBFX-4471,2893.12\n2026-07-22,CARDPROC DEPOSIT CBFX-4471,1057.44\n2026-07-23,CARDPROC DEPOSIT CBFX-4471 ADJ,-189.45\n2026-07-24,CARDPROC DEPOSIT CBFX-4471,1183.57\n2026-07-27,CARDPROC DEPOSIT CBFX-4471,1560.58\n2026-07-28,CARDPROC DEPOSIT CBFX-4471,2619.54\n2026-07-29,CARDPROC DEPOSIT CBFX-4471,1325.48\n2026-07-29,CHECK #1213,-585.08\n2026-07-30,CARDPROC DEPOSIT CBFX-4471,1070.47\n2026-07-31,CARDPROC DEPOSIT CBFX-4471,1296.27\n2026-08-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2026-08-03,CARDPROC DEPOSIT CBFX-4471,1294.05\n2026-08-04,CARDPROC DEPOSIT CBFX-4471,3393.07\n2026-08-05,CARDPROC DEPOSIT CBFX-4471,1065.01\n2026-08-05,PAYROLL RUN COBBLEFOX BOOKS,-4354.20\n2026-08-05,CHECK #1538,-932.82\n2026-08-06,CARDPROC DEPOSIT CBFX-4471,936.98\n2026-08-07,CARDPROC DEPOSIT CBFX-4471,1039.11\n2026-08-10,CARDPROC DEPOSIT CBFX-4471,1551.67\n2026-08-11,CARDPROC DEPOSIT CBFX-4471,2883.17\n2026-08-12,CARDPROC DEPOSIT CBFX-4471,1095.22\n2026-08-13,CARDPROC DEPOSIT CBFX-4471,1038.65\n2026-08-14,CARDPROC DEPOSIT CBFX-4471,1289.81\n2026-08-15,CARD PROCESSING SUPPLIES CO,-42.00\n2026-08-17,CARDPROC DEPOSIT CBFX-4471,1561.80\n2026-08-18,CARDPROC DEPOSIT CBFX-4471,3255.91\n2026-08-19,CARDPROC DEPOSIT CBFX-4471,1133.14\n2026-08-19,CHECK #1135,-437.64\n2026-08-20,CARDPROC DEPOSIT CBFX-4471,1186.15\n2026-08-20,PAYROLL RUN COBBLEFOX BOOKS,-4317.48\n2026-08-21,CARDPROC DEPOSIT CBFX-4471,1205.56\n2026-08-24,CARDPROC DEPOSIT CBFX-4471,1379.60\n2026-08-25,CARDPROC DEPOSIT CBFX-4471,3315.50\n2026-08-26,CARDPROC DEPOSIT CBFX-4471,1186.30\n2026-08-27,CARDPROC DEPOSIT CBFX-4471,1105.17\n2026-08-28,CARDPROC DEPOSIT CBFX-4471,937.16\n2026-08-31,CARDPROC DEPOSIT CBFX-4471,1436.11\n2026-09-01,CARDPROC DEPOSIT CBFX-4471,2540.05\n2026-09-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2026-09-02,CARDPROC DEPOSIT CBFX-4471,1403.48\n2026-09-03,CARDPROC DEPOSIT CBFX-4471,1233.69\n2026-09-04,CARDPROC DEPOSIT CBFX-4471,1277.49\n2026-09-05,PAYROLL RUN COBBLEFOX BOOKS,-4495.70\n2026-09-08,CARDPROC DEPOSIT CBFX-4471,1706.66\n2026-09-09,CARDPROC DEPOSIT CBFX-4471,1186.88\n2026-09-10,CARDPROC DEPOSIT CBFX-4471,1124.70\n2026-09-11,CARDPROC DEPOSIT CBFX-4471,1017.18\n2026-09-14,CARDPROC DEPOSIT CBFX-4471,1354.88\n2026-09-15,CARDPROC DEPOSIT CBFX-4471,3285.75\n2026-09-15,CARD PROCESSING SUPPLIES CO,-42.00\n2026-09-17,CARDPROC DEPOSIT CBFX-4471,1374.05\n2026-09-18,CARDPROC DEPOSIT CBFX-4471,1145.63\n2026-09-20,PAYROLL RUN COBBLEFOX BOOKS,-4119.02\n2026-09-21,CARDPROC DEPOSIT CBFX-4471,1782.18\n2026-09-22,CARDPROC DEPOSIT CBFX-4471,2570.28\n2026-09-23,CARDPROC DEPOSIT CBFX-4471,1071.18\n2026-09-23,CARDPROC DEPOSIT CBFX-4471,994.99\n2026-09-24,CARDPROC DEPOSIT CBFX-4471,1105.66\n2026-09-25,CARDPROC DEPOSIT CBFX-4471,1196.26\n2026-09-28,CARDPROC DEPOSIT CBFX-4471,1237.41\n2026-09-29,CARDPROC DEPOSIT CBFX-4471,2881.58\n2026-09-30,CARDPROC DEPOSIT CBFX-4471,1111.88\n2026-09-30,CHECK #1429,-924.12\n2026-10-01,CARDPROC DEPOSIT CBFX-4471,1191.28\n2026-10-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2026-10-02,CARDPROC DEPOSIT CBFX-4471,860.05\n2026-10-05,CARDPROC DEPOSIT CBFX-4471,1295.41\n2026-10-05,PAYROLL RUN COBBLEFOX BOOKS,-4266.94\n2026-10-06,CARDPROC DEPOSIT CBFX-4471,2825.96\n2026-10-07,CARDPROC DEPOSIT CBFX-4471,1267.16\n2026-10-08,CARDPROC DEPOSIT CBFX-4471,1268.16\n2026-10-09,CARDPROC DEPOSIT CBFX-4471,1248.25\n2026-10-13,CARDPROC DEPOSIT CBFX-4471,1235.49\n2026-10-14,CARDPROC DEPOSIT CBFX-4471,1032.54\n2026-10-15,CARDPROC DEPOSIT CBFX-4471,1240.55\n2026-10-15,CARD PROCESSING SUPPLIES CO,-42.00\n2026-10-16,CARDPROC DEPOSIT CBFX-4471,1157.45\n2026-10-19,CARDPROC DEPOSIT CBFX-4471,1723.76\n2026-10-20,CARDPROC DEPOSIT CBFX-4471,3210.80\n2026-10-20,PAYROLL RUN COBBLEFOX BOOKS,-4164.02\n2026-10-21,CARDPROC DEPOSIT CBFX-4471,976.40\n2026-10-22,CARDPROC DEPOSIT CBFX-4471,1211.64\n2026-10-23,CARDPROC DEPOSIT CBFX-4471,1184.14\n2026-10-26,CARDPROC DEPOSIT CBFX-4471,1701.84\n2026-10-27,CARDPROC DEPOSIT CBFX-4471,3098.54\n2026-10-28,CARDPROC DEPOSIT CBFX-4471,1082.99\n2026-10-29,CARDPROC DEPOSIT CBFX-4471,1085.83\n2026-10-30,CARDPROC DEPOSIT CBFX-4471,1268.86\n2026-11-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2026-11-02,CARDPROC DEPOSIT CBFX-4471,1642.27\n2026-11-03,CARDPROC DEPOSIT CBFX-4471,3347.67\n2026-11-04,CARDPROC DEPOSIT CBFX-4471,1171.10\n2026-11-05,CARDPROC DEPOSIT CBFX-4471,1067.41\n2026-11-05,PAYROLL RUN COBBLEFOX BOOKS,-4273.45\n2026-11-06,CARDPROC DEPOSIT CBFX-4471,998.39\n2026-11-09,CARDPROC DEPOSIT CBFX-4471,1657.09\n2026-11-10,CARDPROC DEPOSIT CBFX-4471,3007.48\n2026-11-12,CARDPROC DEPOSIT CBFX-4471,1383.93\n2026-11-13,CARDPROC DEPOSIT CBFX-4471,1405.70\n2026-11-15,CARD PROCESSING SUPPLIES CO,-42.00\n2026-11-16,CARDPROC DEPOSIT CBFX-4471,1407.08\n2026-11-17,CARDPROC DEPOSIT CBFX-4471,3054.30\n2026-11-18,CARDPROC DEPOSIT CBFX-4471,1278.80\n2026-11-19,CARDPROC DEPOSIT CBFX-4471,1065.55\n";
+const $=id=>document.getElementById(id);
+let pText=null,bText=null;
+function wireDrop(el,gotEl,setter,label){
+  const inp=document.createElement("input"); inp.type="file"; inp.accept=".csv,text/csv"; inp.style.display="none";
+  document.body.appendChild(inp);
+  el.addEventListener("click",()=>inp.click());
+  el.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" ")inp.click();});
+  inp.addEventListener("change",()=>{ if(inp.files[0]) read(inp.files[0]); });
+  el.addEventListener("dragover",e=>{e.preventDefault();el.classList.add("on");});
+  el.addEventListener("dragleave",()=>el.classList.remove("on"));
+  el.addEventListener("drop",e=>{e.preventDefault();el.classList.remove("on"); if(e.dataTransfer.files[0]) read(e.dataTransfer.files[0]);});
+  function read(f){ const r=new FileReader(); r.onload=()=>{ setter(r.result); gotEl.textContent="loaded: "+f.name; }; r.readAsText(f); }
+}
+wireDrop($("dropP"),$("gotP"),t=>pText=t);
+wireDrop($("dropB"),$("gotB"),t=>bText=t);
+$("sample").addEventListener("click",()=>{
+  pText=SAMPLE_PAYOUTS; bText=SAMPLE_BANK;
+  $("gotP").textContent="loaded: sample payouts (Cobblefox Books & Toys, fictional)";
+  $("gotB").textContent="loaded: sample bank statement (fictional)";
+  go();
+});
+const fmt=c=>{const s=c<0?"−":"";const a=Math.abs(c);return s+"$"+(Math.floor(a/100)).toLocaleString("en-US")+"."+String(a%100).padStart(2,"0");};
+const KINDLBL={MISSING_DEPOSIT:"MISSING",SHORT_DEPOSIT:"SHORT",ORPHAN_DEPOSIT:"ORPHAN",DUPLICATE_BANK_LINE:"DUPLICATE",MATH_MISMATCH:"BAD MATH",FEE_OUTLIER:"FEE SPIKE",COMBINED_DEPOSIT:"COMBINED",IN_TRANSIT:"IN TRANSIT"};
+const ORDER=["MISSING_DEPOSIT","SHORT_DEPOSIT","ORPHAN_DEPOSIT","DUPLICATE_BANK_LINE","MATH_MISMATCH","FEE_OUTLIER","COMBINED_DEPOSIT","IN_TRANSIT"];
+function go(){
+  $("err").style.display="none";
+  if(!pText||!bText){ $("err").textContent="Load both files first — the payout report and the bank export."; $("err").style.display="block"; return; }
+  const res=audit(pText,bText,{windowDays:+$("win").value,toleranceCents:+$("tol").value,feeThresholdBp:+$("thr").value,descriptor:$("desc").value.trim()||"CARDPROC"});
+  if(res.error){ $("err").textContent=res.error; $("err").style.display="block"; $("results").style.display="none"; $("banner").style.display="none"; return; }
+  const S=res.summary;
+  $("banner").style.display=res.banner?"block":"none";
+  if(res.banner)$("banner").textContent="⚠ "+res.banner;
+  const tiles=[
+    ["Payouts audited",S.payoutsAudited,false],
+    ["Matched to the cent",S.matched,false],
+    ["Missing deposits",S.missing,S.missing>0],
+    ["Money missing",fmt(S.missingSum),S.missingSum>0],
+    ["Short / off by",fmt(S.shortDiffSum),S.shortDiffSum>0],
+    ["Orphan deposits",S.orphanCount,S.orphanCount>0],
+    ["Fees, whole period",fmt(S.feesSum),false],
+    ["Effective rate",S.overallRateBp===null?"—":(S.overallRateBp/100).toFixed(2)+"%",false]
+  ];
+  $("tiles").innerHTML=tiles.map(([l,n,bad])=>`<div class="tile${bad?" bad":""}"><div class="n">${n}</div><div class="l">${l}</div></div>`).join("");
+  const fb=$("flagT").querySelector("tbody");
+  const flags=[...res.flags].sort((a,b)=>ORDER.indexOf(a.kind)-ORDER.indexOf(b.kind)||(a.date<b.date?-1:1));
+  fb.innerHTML=flags.map(f=>`<tr><td class="kind ${f.kind}">${KINDLBL[f.kind]}</td><td>${f.id||"—"}</td><td>${f.date}</td><td class="amt">${fmt(f.amount)}</td><td>${f.detail}</td></tr>`).join("")||`<tr><td colspan="5">Nothing to call about — every payout matched.</td></tr>`;
+  const mb=$("monT").querySelector("tbody");
+  mb.innerHTML=res.monthly.map(m=>`<tr><td>${m.month}</td><td class="amt">${m.count}</td><td class="amt">${fmt(m.gross)}</td><td class="amt">${fmt(m.fees)}</td><td class="amt">${m.rateBp===null?"—":(m.rateBp/100).toFixed(2)+"%"}</td></tr>`).join("");
+  const hb=$("hygT").querySelector("tbody");
+  hb.innerHTML=res.hygiene.map(h=>`<tr><td>${h.file}</td><td>${h.line}</td><td>${h.id||"—"}</td><td>${h.kind.replace(/_/g," ")}</td><td>${h.detail}</td></tr>`).join("")||`<tr><td colspan="5">Every row parsed cleanly.</td></tr>`;
+  $("results").style.display="block";
+}
+$("run").addEventListener("click",go);
+["win","tol","thr"].forEach(id=>$(id).addEventListener("change",()=>{ if(pText&&bText) go(); }));
+</script>
+</body>
+</html>

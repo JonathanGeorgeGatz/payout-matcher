@@ -1,0 +1,37 @@
+THE PAYOUT MATCHER — the three prompts, exactly as used in the episode
+(Build It With AI, Episode 37)
+
+PROMPT 1 — the first build
+----------------------------------------
+Build me a single-file HTML tool called The Payout Matcher. It takes two CSV exports any business owner can already pull:
+
+1. The card processor's payout report, one row per payout, with columns: payout_id, payout_date, gross, fees, refunds, chargebacks, net.
+2. The bank statement export, with columns: date, description, amount.
+
+Match every payout to a bank deposit: same amount to the cent, the deposit's description containing a configurable descriptor (default "CARDPROC"), and the deposit landing within a few days of the payout date (make the window a setting). Work in integer cents internally — no floating point money.
+
+Then name whatever fails, in plain language:
+- deposits that never came (a payout with no matching deposit inside the window),
+- deposits nobody earned (a processor deposit that matches no payout in the report),
+- report rows whose own arithmetic breaks (gross minus fees, refunds and chargebacks should equal net — flag rows where it doesn't, but still match on the reported net).
+
+Also total the fees and show an effective rate (fees divided by gross) per calendar month, and flag payouts whose fee rate sits well above the period median (threshold as a setting). Show summary tiles, a findings table, and a month-by-month fee table. Everything runs in the browser; nothing uploads anywhere.
+
+PROMPT 2 — business days, negative payouts, combined deposits
+----------------------------------------
+Three fixes from checking the first run by hand:
+
+1. The match window must count BUSINESS days, not calendar days. Weekends never count, and bake in the US federal bank-holiday calendar — a payout batched the Friday after Thanksgiving legitimately lands the following Wednesday, and the tool accused it of being missing.
+2. When a payout's net is NEGATIVE (a chargeback bigger than the day's sales), the processor pulls money out of the account. Match negative payouts against bank WITHDRAWALS of the same amount, same descriptor, same window. The first build skipped negative payouts entirely.
+3. Processors sometimes fold two payouts into ONE bank deposit. If two unmatched payouts add up exactly to one unused deposit that sits inside both of their windows, pair them to it and label the finding as a combined deposit.
+
+Keep exact matches first; only then try near-matches inside the amount tolerance.
+
+PROMPT 3 — the trust pass
+----------------------------------------
+Now make it refuse to guess:
+
+1. Any row the tool cannot read — an invalid date like February 30th, an amount that will not parse, a payout_id that appears twice — goes into a "rows the audit would not trust" list with the reason, and is counted nowhere. Never silently skip a row.
+2. If the exact same bank line (same date, same description, same amount) appears more than once, flag the extra copies as duplicates and never let them satisfy a match.
+3. If a payout is short and MORE THAN ONE unused deposit could plausibly explain it, do not pick one — say the situation is ambiguous. Only call a deposit "short" when there is exactly one candidate within 20% of the payout's net.
+4. Add a red banner across the whole report when unaccounted money (missing payouts plus short amounts) passes 1% of the period's payout total: "DO NOT SIGN OFF ON THESE BOOKS". The banner must come from the same computed numbers as the tiles — never hand-set.
