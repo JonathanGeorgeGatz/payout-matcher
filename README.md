@@ -21,7 +21,7 @@ Everything runs in your browser. Your files are never uploaded anywhere.
 
 **In this folder**
 
-- `index.html` — the tool (self-contained; the sample books are built in — press "Load the sample books")
+- `index.html` — the tool (self-contained; the sample books are built in — press "Try the sample business")
 - `sample_payouts.csv`, `sample_bank.csv` — Cobblefox Books & Toys, a fictional shop; 15 months of
   books with every fault planted on purpose, including a $6,131.39 deposit that never landed
 - `checker.py` — an independent re-implementation of the whole rulebook in Python

@@ -4,98 +4,273 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Payout Matcher</title>
+<meta name="description" content="Free, offline payout matcher: every card-processor payout matched to the deposit that actually reached your bank.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M14 4h36v52l-6-4-6 4-6-4-6 4-6-4-6 4z' fill='%23fffdf6' stroke='%236a2c9e' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M22 18h20M22 27h20M22 36h12' stroke='%236a2c9e' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<!-- IDENTITY: "Receipt / POS" — thermal-receipt hero that prints the result, perforated ticket cards, rubber-stamp verdict,
+     geometric sans UI + monospace figures, plum/violet on receipt paper. (11-27 identity rule) -->
 <style>
 :root{
-  --green:#1E6B45; --green-dk:#155033; --brick:#A8554E; --paper:#F7F5F0; --ink:#232A26;
-  --line:#D9D4C9; --card:#FFFFFF; --soft:#EFECE4; --ok:#1E6B45; --warn:#A8554E;
+  --bg:#f3eff6; --surface:#ffffff; --surface-2:#f7f3fa; --paper:#fffdf6; --paper-ink:#2a2230; --paper-dim:#7c7385;
+  --ink:#231b2c; --mute:#665c71; --dim:#958aa1; --line:#e3dbea; --dot:#cfc4d9;
+  --brand:#6a2c9e; --brand-2:#9b4fd6; --brand-ink:#ffffff; --brand-soft:#efe5f8;
+  --good:#1f7a55; --good-bg:#e3f3ec; --warn:#9a5a0c; --warn-bg:#fbefdc; --bad:#b4233a; --bad-bg:#fbe7ea; --info:#3a5bb0; --info-bg:#e8edf9;
+  --r:6px; --shadow:0 1px 2px rgba(42,20,60,.06),0 12px 30px -16px rgba(42,20,60,.30);
+  --f:"Avenir Next","Futura","Century Gothic","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
+  --m:ui-monospace,"SF Mono","Menlo","Consolas","Courier New",monospace;
 }
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){
+  --bg:#170e1e; --surface:#21162b; --surface-2:#2a1d36; --paper:#f4efe3; --paper-ink:#2a2230; --paper-dim:#7c7385;
+  --ink:#f1e9f7; --mute:#b7a9c6; --dim:#85779a; --line:#3a2b47; --dot:#4a3a59;
+  --brand:#c39bff; --brand-2:#e0c6ff; --brand-ink:#22093a; --brand-soft:#33204a;
+  --good:#4fc493; --good-bg:#122a20; --warn:#eaa651; --warn-bg:#2e200f; --bad:#ff7b8c; --bad-bg:#36141c; --info:#8eaaf5; --info-bg:#18213b;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 14px 34px -16px rgba(0,0,0,.75);}}
+:root[data-theme=dark]{
+  --bg:#170e1e; --surface:#21162b; --surface-2:#2a1d36; --paper:#f4efe3; --paper-ink:#2a2230; --paper-dim:#7c7385;
+  --ink:#f1e9f7; --mute:#b7a9c6; --dim:#85779a; --line:#3a2b47; --dot:#4a3a59;
+  --brand:#c39bff; --brand-2:#e0c6ff; --brand-ink:#22093a; --brand-soft:#33204a;
+  --good:#4fc493; --good-bg:#122a20; --warn:#eaa651; --warn-bg:#2e200f; --bad:#ff7b8c; --bad-bg:#36141c; --info:#8eaaf5; --info-bg:#18213b;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 14px 34px -16px rgba(0,0,0,.75);}
 *{box-sizing:border-box}
-body{margin:0;font-family:"Avenir Next","Segoe UI",system-ui,sans-serif;background:var(--paper);color:var(--ink);line-height:1.45}
-header{background:var(--green);color:#F4F1E9;padding:26px 20px 22px}
-header .wrap,main{max-width:1060px;margin:0 auto;padding:0 8px}
-h1{margin:0;font-size:26px;letter-spacing:.3px}
-header p{margin:6px 0 0;opacity:.92;font-size:15px;max-width:72ch}
-main{padding:22px 8px 60px}
-.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;margin-top:16px}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-@media(max-width:760px){.grid2{grid-template-columns:1fr}}
-.drop{border:2px dashed var(--line);border-radius:10px;padding:18px;text-align:center;background:var(--soft);cursor:pointer;transition:border-color .15s}
-.drop.on{border-color:var(--green)}
-.drop b{display:block;font-size:15px;color:var(--green-dk)}
-.drop span{font-size:13px;color:#5B6159}
-.drop .got{color:var(--green);font-weight:600;font-size:13px;margin-top:6px;display:block}
-.dials{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-end;margin-top:14px}
-.dial label{display:block;font-size:12.5px;font-weight:600;color:#4A5048;margin-bottom:4px;text-transform:uppercase;letter-spacing:.4px}
-select,button,input[type=text]{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:#fff}
-button.go{background:var(--green);border-color:var(--green);color:#fff;font-weight:600;padding:9px 22px;cursor:pointer}
-button.go:hover{background:var(--green-dk)}
-button.ghost{background:#fff;color:var(--green-dk);border-color:var(--green);cursor:pointer;font-weight:600}
-#banner{display:none;background:var(--brick);color:#fff;border-radius:10px;padding:14px 18px;font-weight:700;font-size:17px;margin-top:16px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:16px}
-.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
-.tile .n{font-size:24px;font-weight:700;color:var(--green-dk)}
-.tile.bad .n{color:var(--brick)}
-.tile .l{font-size:12px;color:#5B6159;text-transform:uppercase;letter-spacing:.4px;margin-top:2px}
-table{border-collapse:collapse;width:100%;font-size:13.5px;margin-top:8px}
-th{position:sticky;top:0;text-align:left;background:var(--soft);border-bottom:2px solid var(--line);padding:7px 8px;font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:#4A5048;white-space:nowrap}
-td{border-bottom:1px solid #ECE8DE;padding:6px 8px;vertical-align:top}
-td.amt,th.amt{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.kind{font-weight:700;font-size:12px;white-space:nowrap}
-.kind.MISSING_DEPOSIT,.kind.SHORT_DEPOSIT{color:var(--brick)}
-.kind.ORPHAN_DEPOSIT,.kind.DUPLICATE_BANK_LINE,.kind.MATH_MISMATCH,.kind.FEE_OUTLIER{color:#7A5A1E}
-.kind.COMBINED_DEPOSIT,.kind.IN_TRANSIT{color:#44624F}
-h2{font-size:17px;margin:4px 0 2px;color:var(--green-dk)}
-.note{font-size:12.5px;color:#5B6159}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.5 var(--f);-webkit-font-smoothing:antialiased}
+a{color:inherit}
+.wrap{max-width:1160px;margin:0 auto;padding:0 16px}
+@media(min-width:760px){.wrap{padding:0 28px}}
+/* brand bar */
+.bar{background:var(--surface);border-bottom:1px solid var(--line)}
+.bar .wrap{display:flex;align-items:center;gap:12px;height:58px}
+.coins{position:relative;width:34px;height:24px;flex:none}
+.coins i{position:absolute;top:2px;width:20px;height:20px;border-radius:50%;border:3px solid var(--brand);background:var(--surface)}
+.coins i:first-child{left:0}.coins i:last-child{left:12px;background:var(--brand)}
+.bar b{font-weight:700;letter-spacing:.01em;white-space:nowrap;font-size:16px}
+.sp{flex:1}
+.pill{font:600 12px var(--f);color:var(--good);background:var(--good-bg);border-radius:999px;padding:4px 11px;white-space:nowrap}
+.lnk{color:var(--mute);text-decoration:none;font-weight:600;font-size:14px;white-space:nowrap}
+.lnk:hover{color:var(--brand)}
+.tbtn{appearance:none;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:var(--r);padding:6px 11px;font:700 14px var(--f);cursor:pointer}
+@media(max-width:640px){.hide-s{display:none}}
+/* hero */
+.hero{display:grid;gap:30px;align-items:start;padding:40px 0 10px}
+@media(min-width:920px){.hero{grid-template-columns:minmax(0,1fr) 360px}}
+.eyebrow{font:700 12px var(--f);letter-spacing:.18em;text-transform:uppercase;color:var(--brand)}
+h1{font-size:clamp(32px,5vw,54px);line-height:1.03;letter-spacing:-.025em;margin:12px 0 14px;font-weight:700}
+h1 .u{background:linear-gradient(transparent 62%,color-mix(in srgb,var(--brand-2) 35%,transparent) 62%)}
+.sub{color:var(--mute);font-size:17px;max-width:58ch;margin:0}
+.facts{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.facts span{font:600 12.5px var(--f);color:var(--brand);border:1px solid color-mix(in srgb,var(--brand) 35%,var(--line));border-radius:999px;padding:4px 11px}
+/* the receipt */
+.receipt-wrap{position:relative;justify-self:center;width:100%;max-width:340px;filter:drop-shadow(0 18px 26px rgba(42,20,60,.22))}
+.slot{height:14px;border-radius:8px;background:linear-gradient(var(--ink),color-mix(in srgb,var(--ink) 70%,var(--bg)));margin:0 -10px;position:relative;z-index:2}
+.receipt{position:relative;background:var(--paper);color:var(--paper-ink);margin:-6px 8px 0;padding:22px 20px 18px;font:13px/1.55 var(--m)}
+.receipt:after{content:"";position:absolute;left:0;right:0;bottom:-9px;height:10px;background:conic-gradient(from -45deg at bottom,var(--paper) 90deg,transparent 0) 50%/14px 100%}
+.receipt .c{text-align:center}
+.receipt .shop{font-weight:800;letter-spacing:.14em;font-size:13.5px}
+.receipt .small{font-size:11px;color:var(--paper-dim)}
+.receipt hr{border:0;border-top:2px dashed #c9bfd2;margin:10px 0}
+.receipt .ln{display:flex;justify-content:space-between;gap:10px}
+.receipt .ln span:last-child{font-variant-numeric:tabular-nums;white-space:nowrap}
+.receipt .ln.bad span:last-child{color:#b4233a;font-weight:800}
+.receipt .tot{font-weight:800;font-size:15px}
+.receipt .stamp{margin:12px auto 2px;text-align:center;border:3px double #b4233a;color:#b4233a;font:800 12.5px var(--m);letter-spacing:.08em;padding:6px 8px;transform:rotate(-3deg);width:max-content;max-width:100%}
+.receipt .stamp.ok{border-color:#1f7a55;color:#1f7a55}
+.receipt .bars{display:flex;gap:2px;height:30px;margin:12px 6px 0}
+.receipt .bars i{flex:1;background:var(--paper-ink)}
+.receipt .bars i:nth-child(3n){flex:.4}.receipt .bars i:nth-child(4n){flex:2}.receipt .bars i:nth-child(7n){flex:.6}
+.receipt.idle .lines{color:var(--paper-dim)}
+.printing .lines{animation:print 1.1s cubic-bezier(.3,.7,.2,1) both}
+@keyframes print{from{clip-path:inset(0 0 100% 0);transform:translateY(-14px)}to{clip-path:inset(0 0 0 0);transform:none}}
+/* perforated tickets (inputs) */
+.deck{display:grid;gap:14px;margin-top:30px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:760px){.deck{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.ticket{position:relative;display:flex;gap:16px;align-items:center;padding:18px 22px;background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow);cursor:pointer;
+  -webkit-mask:radial-gradient(circle at 0 50%,transparent 10px,#000 10.5px) left/51% 100% no-repeat,radial-gradient(circle at 100% 50%,transparent 10px,#000 10.5px) right/51% 100% no-repeat;
+  mask:radial-gradient(circle at 0 50%,transparent 10px,#000 10.5px) left/51% 100% no-repeat,radial-gradient(circle at 100% 50%,transparent 10px,#000 10.5px) right/51% 100% no-repeat}
+.ticket .stub{flex:none;width:58px;align-self:stretch;border-right:2px dashed var(--dot);display:grid;place-items:center;padding-right:14px;color:var(--brand);font:800 22px var(--m)}
+.ticket h3{margin:0;font-size:15.5px;font-weight:700}
+.ticket .hint{color:var(--mute);font-size:13px}
+.ticket .cols{font:12px var(--m);color:var(--dim);margin-top:2px}
+.ticket .got{font:700 12.5px var(--f);color:var(--good);margin-top:4px;display:block}
+.ticket .got:empty{display:none}
+.ticket input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.ticket:hover,.ticket.on{background:var(--brand-soft)}
+.ticket.loaded .stub{color:var(--good)}
+.ticket:focus-within{outline:2px solid var(--brand);outline-offset:3px}
+/* dials + actions */
+.controls{display:grid;gap:12px;margin-top:14px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:760px){.controls{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.dial{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column;gap:3px}
+.dial label{font:700 11px var(--f);letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+.dial select,.dial input{font:700 15px var(--f);color:var(--ink);background:transparent;border:0;outline:0;padding:2px 0;width:100%}
+.dial select{cursor:pointer;-webkit-appearance:none;appearance:none;padding-right:18px;
+  background-image:linear-gradient(45deg,transparent 50%,var(--brand) 50%),linear-gradient(135deg,var(--brand) 50%,transparent 50%);background-position:calc(100% - 9px) 55%,calc(100% - 4px) 55%;background-size:5px 5px;background-repeat:no-repeat}
+.dial input{font-family:var(--m);letter-spacing:.04em}
+.dial select option{color:#111;background:#fff}
+.dial:focus-within{border-color:var(--brand)}
+.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:16px 0 0}
+.btn{appearance:none;border:1px solid var(--line);border-radius:var(--r);padding:11px 18px;font:700 15px var(--f);cursor:pointer;background:var(--surface);color:var(--ink);transition:transform .1s,background .15s,border-color .15s}
+.btn:hover{border-color:var(--brand)}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:var(--brand-ink);box-shadow:0 10px 22px -12px var(--brand)}
+.btn.primary:hover{transform:translateY(-1px)}
+.btn.soft{background:var(--brand-soft);border-color:transparent;color:var(--brand)}
+.btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
+@media(max-width:640px){.actions .btn{flex:1 1 calc(50% - 5px);padding:11px 10px;font-size:14px;white-space:nowrap}.actions .btn.primary,.actions .btn.soft{flex-basis:100%}.actions .hint,.actions .sp{display:none}}
+.err{color:var(--bad);font-weight:700;margin-top:12px;display:none}
+/* verdict stamp */
+#banner{display:none;margin:30px 0 16px;padding:16px 20px;border:3px double var(--bad);border-radius:var(--r);background:var(--bad-bg);color:var(--bad);font:800 clamp(16px,2vw,20px)/1.35 var(--f);letter-spacing:.02em;text-transform:uppercase}
+#banner small{display:block;font:600 14px var(--f);text-transform:none;letter-spacing:0;color:var(--mute);margin-top:4px}
+#okbanner{display:none;margin:30px 0 16px;padding:14px 20px;border:3px double var(--good);border-radius:var(--r);background:var(--good-bg);color:var(--good);font:800 18px var(--f);text-transform:uppercase}
+#okbanner small{display:block;font:600 14px var(--f);text-transform:none;color:var(--mute)}
+/* tiles: tear-off stubs */
 #results{display:none}
-.scrollbox{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-top:8px}
-footer{border-top:1px solid var(--line);margin-top:40px;padding:16px 8px;font-size:12.5px;color:#5B6159;max-width:1060px;margin-left:auto;margin-right:auto}
-.err{color:var(--brick);font-weight:600;margin-top:10px;display:none}
+.tiles{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:18px}
+@media(min-width:900px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.tile{position:relative;background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow);padding:16px 16px 14px;border-top:3px dotted var(--dot);min-width:0}
+.tile .n{font:800 clamp(20px,2.6vw,26px) var(--m);letter-spacing:-.03em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.tile .l{font:600 12.5px var(--f);color:var(--mute);margin-top:2px}
+.tile.bad{border-top-color:var(--bad)}
+.tile.bad .n{color:var(--bad)}
+/* sections */
+.sec{margin:34px 0 10px;display:flex;align-items:baseline;gap:10px}
+.sec h2{margin:0;font-size:20px;font-weight:700;letter-spacing:-.01em}
+.sec .n{font:700 12px var(--m);color:var(--brand);background:var(--brand-soft);border-radius:999px;padding:2px 9px}
+.note{color:var(--mute);font-size:13.5px;margin:-4px 0 10px;max-width:80ch}
+.sheet{position:relative;background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow);margin-top:10px}
+.sheet:before{content:"";position:absolute;left:0;right:0;top:-8px;height:9px;background:conic-gradient(from 135deg at top,var(--surface) 90deg,transparent 0) 50%/14px 100%}
+.scrollbox{max-height:440px;overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{position:sticky;top:0;text-align:left;background:var(--surface);padding:12px 14px 9px;font:700 11px var(--f);letter-spacing:.12em;text-transform:uppercase;color:var(--dim);border-bottom:2px dashed var(--dot);white-space:nowrap;z-index:1}
+td{padding:10px 14px;border-bottom:1px dotted var(--dot);vertical-align:top}
+tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:var(--surface-2)}
+td.amt,th.amt{text-align:right;white-space:nowrap}
+td.amt{font:13.5px var(--m);font-variant-numeric:tabular-nums}
+td.id{font:13px var(--m);color:var(--mute);white-space:nowrap}
+td.dt{white-space:nowrap;font:13px var(--m)}
+.kind{white-space:nowrap}
+.kind span{display:inline-block;font:800 10.5px var(--f);letter-spacing:.08em;padding:3px 8px;border-radius:4px}
+.k-bad{background:var(--bad-bg);color:var(--bad)} .k-warn{background:var(--warn-bg);color:var(--warn)} .k-info{background:var(--info-bg);color:var(--info)}
+.grid2{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:960px){.grid2{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}}
+/* fee bars */
+.feebars{display:flex;align-items:flex-end;gap:5px;height:90px;padding:18px 16px 6px}
+.feebars i{flex:1;background:color-mix(in srgb,var(--brand) 40%,transparent);border-radius:3px 3px 0 0;min-height:4px;position:relative}
+.feebars i.hot{background:var(--bad)}
+.feelbl{display:flex;justify-content:space-between;font:11px var(--m);color:var(--dim);padding:0 16px 12px}
+#selfaudit{display:flex;flex-wrap:wrap;gap:8px;padding:16px;margin:0;list-style:none}
+#selfaudit li{font:700 12px var(--f);padding:6px 11px;border-radius:999px}
+#selfaudit li.ok{background:var(--good-bg);color:var(--good)} #selfaudit li.up{background:var(--bad-bg);color:var(--bad)}
+.empty{margin-top:30px;padding:44px 20px;text-align:center;color:var(--mute);border:2px dashed var(--dot);border-radius:var(--r)}
+.empty b{display:block;color:var(--ink);font-size:17px;margin-bottom:4px}
+footer{color:var(--dim);font-size:13px;padding:30px 0 50px;margin-top:44px;border-top:2px dashed var(--dot);display:grid;gap:6px}
+footer a{color:var(--mute)}
+.fade{animation:fade .35s ease both}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media print{.bar,.deck,.controls,.actions,.facts,footer a,.receipt-wrap{display:none!important} body{background:#fff;color:#000} .sheet,.tile{box-shadow:none;border:1px solid #ccc} .scrollbox{max-height:none;overflow:visible} .hero{padding-top:0}}
 </style>
 </head>
 <body>
-<header><div class="wrap">
-<h1>The Payout Matcher</h1>
-<p>Every card-processor payout, matched to the deposit that actually reached your bank account. Drop in the processor&rsquo;s payout report and your bank statement export &mdash; it finds the deposits that never landed, came up short, or turned up with no payout behind them. Nothing leaves your browser.</p>
+<header class="bar"><div class="wrap">
+  <span class="coins" aria-hidden="true"><i></i><i></i></span>
+  <b>The Payout Matcher</b><span class="pill hide-s">● runs offline · files stay on your computer</span>
+  <span class="sp"></span>
+  <a class="lnk hide-s" href="https://jonathangeorgegatz.github.io/tools/" target="_blank" rel="noopener">More free tools</a>
+  <button class="tbtn" id="theme" aria-label="Toggle dark mode">◐</button>
 </div></header>
-<main>
-<div class="panel">
-  <div class="grid2">
-    <div class="drop" id="dropP" tabindex="0"><b>Payout report (CSV)</b><span>columns: payout_id, payout_date, gross, fees, refunds, chargebacks, net</span><span class="got" id="gotP"></span></div>
-    <div class="drop" id="dropB" tabindex="0"><b>Bank statement export (CSV)</b><span>columns: date, description, amount</span><span class="got" id="gotB"></span></div>
+
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <div class="eyebrow">Build It With AI · Episode 37 · free tool</div>
+      <h1>Every payout, matched to the deposit that <span class="u">actually landed.</span></h1>
+      <p class="sub">Drop in your card processor's payout report and your bank statement export. It finds the deposits that never arrived, the ones that came in short, and the money that showed up with no payout behind it. Nothing leaves your browser.</p>
+      <div class="facts"><span>business-day windows</span><span>combined deposits</span><span>fee-rate spikes</span><span>duplicate lines</span></div>
+    </div>
+    <div class="receipt-wrap" aria-live="polite">
+      <div class="slot" aria-hidden="true"></div>
+      <div class="receipt idle" id="receipt"><div class="lines" id="rlines">
+        <div class="c shop">PAYOUT MATCHER</div>
+        <div class="c small">EP 37 · BUILD IT WITH AI</div>
+        <hr>
+        <div class="ln"><span>PAYOUTS AUDITED</span><span>--</span></div>
+        <div class="ln"><span>MATCHED</span><span>--</span></div>
+        <div class="ln"><span>MISSING</span><span>--</span></div>
+        <div class="ln"><span>SHORT BY</span><span>--</span></div>
+        <div class="ln"><span>ORPHAN DEPOSITS</span><span>--</span></div>
+        <div class="ln"><span>FEES</span><span>--</span></div>
+        <hr>
+        <div class="ln tot"><span>UNACCOUNTED</span><span>$--.--</span></div>
+        <div class="c small" style="margin-top:12px">AWAITING TRANSACTION…</div>
+        <div class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      </div></div>
+    </div>
+  </section>
+
+  <div class="deck">
+    <label class="ticket" id="dropP"><span class="stub" aria-hidden="true">01</span>
+      <input type="file" accept=".csv,text/csv" aria-label="Choose your payout report CSV">
+      <span><h3>Payout report (CSV)</h3><span class="hint">Drop the file here or click to choose.</span>
+      <div class="cols">payout_id, payout_date, gross, fees, refunds, chargebacks, net</div><span class="got" id="gotP"></span></span></label>
+    <label class="ticket" id="dropB"><span class="stub" aria-hidden="true">02</span>
+      <input type="file" accept=".csv,text/csv" aria-label="Choose your bank statement CSV">
+      <span><h3>Bank statement export (CSV)</h3><span class="hint">Drop the file here or click to choose.</span>
+      <div class="cols">date, description, amount</div><span class="got" id="gotB"></span></span></label>
   </div>
-  <div class="dials">
+
+  <div class="controls">
     <div class="dial"><label for="win">Match window</label>
       <select id="win"><option value="2">2 business days</option><option value="4" selected>4 business days</option><option value="7">7 business days</option></select></div>
     <div class="dial"><label for="tol">Amount tolerance</label>
       <select id="tol"><option value="0">exact to the cent</option><option value="50" selected>within 50&cent;</option><option value="100">within $1.00</option></select></div>
     <div class="dial"><label for="thr">Fee alert above median</label>
       <select id="thr"><option value="25">+0.25 points</option><option value="50" selected>+0.50 points</option><option value="100">+1.00 point</option></select></div>
-    <div class="dial"><label for="desc">Deposit descriptor</label><input type="text" id="desc" value="CARDPROC" size="10"></div>
-    <div class="dial"><button class="go" id="run">Match the money</button></div>
-    <div class="dial"><button class="ghost" id="sample">Load the sample books</button></div>
+    <div class="dial"><label for="desc">Deposit descriptor</label><input type="text" id="desc" value="CARDPROC" size="10" spellcheck="false"></div>
   </div>
-  <div class="err" id="err"></div>
-</div>
+  <div class="actions">
+    <button class="btn primary" id="run">Match the money</button>
+    <button class="btn soft" id="sample">Try the sample business</button>
+    <span class="hint" style="color:var(--dim);font-size:13px">Cobblefox Books &amp; Toys · 15 months · fictional</span>
+    <span class="sp"></span>
+    <button class="btn" id="csv" disabled>Download findings (CSV)</button>
+    <button class="btn" id="print" disabled>Print / PDF</button>
+  </div>
+  <div class="err" id="err" role="alert"></div>
 
-<div id="banner" role="alert"></div>
+  <div class="empty fade" id="empty"><b>No transaction yet</b>Load both files and press “Match the money”, or press “Try the sample business” to see a full audit on made-up books.</div>
 
-<div id="results">
-  <div class="tiles" id="tiles"></div>
-  <div class="panel"><h2>What needs a phone call</h2>
-    <div class="note">Missing and short deposits first. An orphan is money that arrived with no payout behind it; a combined line is one deposit covering two payouts.</div>
-    <div class="scrollbox"><table id="flagT"><thead><tr><th>Finding</th><th>Payout</th><th>Date</th><th class="amt">Amount</th><th>Detail</th></tr></thead><tbody></tbody></table></div>
+  <div id="banner" role="alert"></div>
+  <div id="okbanner"></div>
+
+  <div id="results">
+    <div class="tiles" id="tiles"></div>
+
+    <div class="sec"><h2>What needs a phone call</h2><span class="n" id="n_flags"></span></div>
+    <p class="note">Missing and short deposits first. An orphan is money that arrived with no payout behind it; a combined line is one deposit covering two payouts.</p>
+    <div class="sheet"><div class="scrollbox"><table id="flagT"><thead><tr><th>Finding</th><th>Payout</th><th>Date</th><th class="amt">Amount</th><th>Detail</th></tr></thead><tbody></tbody></table></div></div>
+
+    <div class="grid2">
+      <div>
+        <div class="sec"><h2>Fees, month by month</h2></div>
+        <p class="note">Effective rate = fees ÷ gross for the calendar month. Watch for a step, not a wobble.</p>
+        <div class="sheet"><div class="feebars" id="feebars" aria-hidden="true"></div><div class="feelbl" id="feelbl"></div>
+          <div class="scrollbox" style="max-height:340px"><table id="monT"><thead><tr><th>Month</th><th class="amt">Payouts</th><th class="amt">Gross</th><th class="amt">Fees</th><th class="amt">Effective rate</th></tr></thead><tbody></tbody></table></div></div>
+      </div>
+      <div>
+        <div class="sec"><h2>Rows it would not trust</h2><span class="n" id="n_hyg"></span></div>
+        <p class="note">Garbled dates, unreadable amounts and duplicate payout ids are listed here and left out of the matching — never guessed at.</p>
+        <div class="sheet"><div class="scrollbox" style="max-height:300px"><table id="hygT"><thead><tr><th>File</th><th>Line</th><th>Id</th><th>Problem</th><th>Detail</th></tr></thead><tbody></tbody></table></div></div>
+        <div class="sec"><h2>Self-audit</h2><span class="n">every run</span></div>
+        <div class="sheet"><ul id="selfaudit"></ul></div>
+      </div>
+    </div>
   </div>
-  <div class="panel"><h2>Fees, month by month</h2>
-    <div class="note">Effective rate = fees &divide; gross for the calendar month. Watch for a step, not a wobble.</div>
-    <div class="scrollbox" style="max-height:340px"><table id="monT"><thead><tr><th>Month</th><th class="amt">Payouts</th><th class="amt">Gross</th><th class="amt">Fees</th><th class="amt">Effective rate</th></tr></thead><tbody></tbody></table></div>
-  </div>
-  <div class="panel"><h2>Rows the audit would not trust</h2>
-    <div class="note">Garbled dates, unreadable amounts and duplicate payout ids are listed here and left out of the matching &mdash; never guessed at.</div>
-    <div class="scrollbox" style="max-height:220px"><table id="hygT"><thead><tr><th>File</th><th>Line</th><th>Id</th><th>Problem</th><th>Detail</th></tr></thead><tbody></tbody></table></div>
-  </div>
-</div>
+
+  <footer>
+    <div>It moves no money, talks to no bank, and is not accounting advice. It tells you which phone call to make — confirm anything it flags against your processor and your bank before acting.</div>
+    <div>Sample books are fictional (Cobblefox Books &amp; Toys). The prompts, both earlier drafts and an independent Python checker ship in the same folder.</div>
+    <div>Made on <a href="https://www.youtube.com/@jonathangatz" target="_blank" rel="noopener">Build It With AI</a> · <a href="https://jonathangeorgegatz.github.io/tools/" target="_blank" rel="noopener">all the free tools</a></div>
+  </footer>
 </main>
-<footer>The Payout Matcher &middot; from the Build It With AI series. Runs entirely in your browser; your files are never uploaded. Sample books are fictional (Cobblefox Books &amp; Toys). This is an audit aid, not accounting advice &mdash; confirm anything it flags against your processor and your bank before acting.</footer>
 <script>
 // EP37 — The Payout Matcher engine. Pure, deterministic, integer cents throughout.
 // Shared verbatim between the node harness and the giveaway page (ES module).
@@ -411,36 +586,55 @@ const SAMPLE_PAYOUTS="payout_id,payout_date,gross,fees,refunds,chargebacks,net\n
 const SAMPLE_BANK="date,description,amount\n11/31/2026,CARDPROC DEPOSIT CBFX-4471,912.40\n2025-09-03,CARDPROC DEPOSIT CBFX-4471,1138.10\n2025-09-04,CARDPROC DEPOSIT CBFX-4471,1232.48\n2025-09-05,CARDPROC DEPOSIT CBFX-4471,1185.31\n2025-09-05,PAYROLL RUN COBBLEFOX BOOKS,-4122.82\n2025-09-08,CARDPROC DEPOSIT CBFX-4471,1638.09\n2025-09-09,CARDPROC DEPOSIT CBFX-4471,2552.38\n2025-09-10,CARDPROC DEPOSIT CBFX-4471,1268.42\n2025-09-11,CARDPROC DEPOSIT CBFX-4471,1271.17\n2025-09-12,CARDPROC DEPOSIT CBFX-4471,1116.26\n2025-09-15,CARDPROC DEPOSIT CBFX-4471,1710.18\n2025-09-15,CARD PROCESSING SUPPLIES CO,-42.00\n2025-09-16,CARDPROC DEPOSIT CBFX-4471,3148.81\n2025-09-17,CARDPROC DEPOSIT CBFX-4471,1273.48\n2025-09-18,CARDPROC DEPOSIT CBFX-4471,1392.52\n2025-09-19,CARDPROC DEPOSIT CBFX-4471,1385.12\n2025-09-20,PAYROLL RUN COBBLEFOX BOOKS,-3967.52\n2025-09-22,CARDPROC DEPOSIT CBFX-4471,1638.54\n2025-09-23,CARDPROC DEPOSIT CBFX-4471,3534.68\n2025-09-24,CARDPROC DEPOSIT CBFX-4471,1177.24\n2025-09-25,CARDPROC DEPOSIT CBFX-4471,1394.20\n2025-09-26,CARDPROC DEPOSIT CBFX-4471,1087.84\n2025-09-29,CARDPROC DEPOSIT CBFX-4471,1262.97\n2025-09-30,CARDPROC DEPOSIT CBFX-4471,2264.59\n2025-10-01,CARDPROC DEPOSIT CBFX-4471,1151.39\n2025-10-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2025-10-02,CARDPROC DEPOSIT CBFX-4471,1339.51\n2025-10-03,CARDPROC DEPOSIT CBFX-4471,1007.01\n2025-10-05,PAYROLL RUN COBBLEFOX BOOKS,-4484.05\n2025-10-06,CARDPROC DEPOSIT CBFX-4471,1691.17\n2025-10-07,CARDPROC DEPOSIT CBFX-4471,3163.88\n2025-10-08,CARDPROC DEPOSIT CBFX-4471,1174.70\n2025-10-09,CARDPROC DEPOSIT CBFX-4471,1058.06\n2025-10-10,CARDPROC DEPOSIT CBFX-4471,992.95\n2025-10-14,CARDPROC DEPOSIT CBFX-4471,1175.34\n2025-10-15,CARDPROC DEPOSIT CBFX-4471,1270.08\n2025-10-15,CARD PROCESSING SUPPLIES CO,-42.00\n2025-10-16,CARDPROC DEPOSIT CBFX-4471,1088.38\n2025-10-17,CARDPROC DEPOSIT CBFX-4471,1299.11\n2025-10-20,CARDPROC DEPOSIT CBFX-4471,1778.46\n2025-10-20,PAYROLL RUN COBBLEFOX BOOKS,-4348.00\n2025-10-21,CARDPROC DEPOSIT CBFX-4471,3292.22\n2025-10-22,CARDPROC DEPOSIT CBFX-4471,1197.74\n2025-10-23,CARDPROC DEPOSIT CBFX-4471,1123.69\n2025-10-24,CARDPROC DEPOSIT CBFX-4471,1076.90\n2025-10-27,CARDPROC DEPOSIT CBFX-4471,1705.86\n2025-10-28,CARDPROC DEPOSIT CBFX-4471,3334.23\n2025-10-29,CARDPROC DEPOSIT CBFX-4471,1302.92\n2025-10-29,CHECK #1268,-246.94\n2025-10-30,CARDPROC DEPOSIT CBFX-4471,1100.40\n2025-10-31,CARDPROC DEPOSIT CBFX-4471,1236.61\n2025-11-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2025-11-03,CARDPROC DEPOSIT CBFX-4471,1328.56\n2025-11-04,CARDPROC DEPOSIT CBFX-4471,3369.38\n2025-11-05,CARDPROC DEPOSIT CBFX-4471,1202.08\n2025-11-05,PAYROLL RUN COBBLEFOX BOOKS,-4028.87\n2025-11-06,CARDPROC DEPOSIT CBFX-4471,1102.29\n2025-11-07,CARDPROC DEPOSIT CBFX-4471,1288.99\n2025-11-10,CARDPROC DEPOSIT CBFX-4471,1649.89\n2025-11-12,CARDPROC DEPOSIT CBFX-4471,3385.62\n2025-11-13,CARDPROC DEPOSIT CBFX-4471,1053.73\n2025-11-14,CARDPROC DEPOSIT CBFX-4471,1372.73\n2025-11-15,CARD PROCESSING SUPPLIES CO,-42.00\n2025-11-17,CARDPROC DEPOSIT CBFX-4471,1244.97\n2025-11-18,CARDPROC DEPOSIT CBFX-4471,2418.83\n2025-11-19,CARDPROC DEPOSIT CBFX-4471,1390.24\n2025-11-20,CARDPROC DEPOSIT CBFX-4471,1236.10\n2025-11-20,PAYROLL RUN COBBLEFOX BOOKS,-4187.98\n2025-11-21,CARDPROC DEPOSIT CBFX-4471,1471.56\n2025-11-24,CARDPROC DEPOSIT CBFX-4471,2289.65\n2025-11-25,CARDPROC DEPOSIT CBFX-4471,3496.75\n2025-11-26,CARDPROC DEPOSIT CBFX-4471,1575.28\n2025-11-28,CARDPROC DEPOSIT CBFX-4471,1572.12\n2025-12-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2025-12-02,CARDPROC DEPOSIT CBFX-4471,6812.84\n2025-12-03,CARDPROC DEPOSIT CBFX-4471,1851.92\n2025-12-03,CARDPROC DEPOSIT CBFX-4471,2307.28\n2025-12-04,CARDPROC DEPOSIT CBFX-4471,2074.47\n2025-12-05,CARDPROC DEPOSIT CBFX-4471,2615.03\n2025-12-05,PAYROLL RUN COBBLEFOX BOOKS,-3910.73\n2025-12-08,CARDPROC DEPOSIT CBFX-4471,2633.58\n2025-12-09,CARDPROC DEPOSIT CBFX-4471,5101.20\n2025-12-10,CARDPROC DEPOSIT CBFX-4471,2534.10\n2025-12-10,CHECK #1348,-217.16\n2025-12-11,CARDPROC DEPOSIT CBFX-4471,2449.66\n2025-12-12,CARDPROC DEPOSIT CBFX-4471,2083.19\n2025-12-15,CARDPROC DEPOSIT CBFX-4471,3214.96\n2025-12-15,CARD PROCESSING SUPPLIES CO,-42.00\n2025-12-17,CARDPROC DEPOSIT CBFX-4471,3062.90\n2025-12-18,CARDPROC DEPOSIT CBFX-4471,2861.91\n2025-12-19,CARDPROC DEPOSIT CBFX-4471,3094.54\n2025-12-20,PAYROLL RUN COBBLEFOX BOOKS,-4431.04\n2025-12-22,CARDPROC DEPOSIT CBFX-4471,3896.67\n2025-12-23,CARDPROC DEPOSIT CBFX-4471,5767.12\n2025-12-29,CARDPROC DEPOSIT CBFX-4471,5462.58\n2025-12-29,CARDPROC DEPOSIT CBFX-4471,3449.02\n2025-12-30,CARDPROC DEPOSIT CBFX-4471,7611.19\n2025-12-31,CARDPROC DEPOSIT CBFX-4471,2192.09\n2026-01-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2026-01-02,CARDPROC DEPOSIT CBFX-4471,2458.56\n2026-01-05,CARDPROC DEPOSIT CBFX-4471,1265.99\n2026-01-05,PAYROLL RUN COBBLEFOX BOOKS,-3937.97\n2026-01-06,CARDPROC DEPOSIT CBFX-4471,1791.48\n2026-01-07,CHECK #1470,-498.59\n2026-01-08,CARDPROC DEPOSIT CBFX-4471,894.94\n2026-01-09,CARDPROC DEPOSIT CBFX-4471,750.17\n2026-01-12,CARDPROC DEPOSIT CBFX-4471,860.44\n2026-01-12,CARDPROC DEPOSIT CBFX-4471,939.75\n2026-01-13,CARDPROC DEPOSIT CBFX-4471,2429.23\n2026-01-14,CARDPROC DEPOSIT CBFX-4471,769.49\n2026-01-15,CARDPROC DEPOSIT CBFX-4471,991.20\n2026-01-15,CARD PROCESSING SUPPLIES CO,-42.00\n2026-01-16,CARDPROC DEPOSIT CBFX-4471,831.84\n2026-01-20,CARDPROC DEPOSIT CBFX-4471,961.48\n2026-01-20,PAYROLL RUN COBBLEFOX BOOKS,-3928.94\n2026-01-21,CARDPROC DEPOSIT CBFX-4471,732.03\n2026-01-22,CARDPROC DEPOSIT CBFX-4471,1002.56\n2026-01-23,CARDPROC DEPOSIT CBFX-4471,777.22\n2026-01-26,CARDPROC DEPOSIT CBFX-4471,854.84\n2026-01-27,CARDPROC DEPOSIT CBFX-4471,2454.35\n2026-01-28,CARDPROC DEPOSIT CBFX-4471,917.50\n2026-01-29,CARDPROC DEPOSIT CBFX-4471,986.16\n2026-01-30,CARDPROC DEPOSIT CBFX-4471,879.67\n2026-02-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2026-02-02,CARDPROC DEPOSIT CBFX-4471,1094.68\n2026-02-03,CARDPROC DEPOSIT CBFX-4471,3048.68\n2026-02-04,CARDPROC DEPOSIT CBFX-4471,1136.83\n2026-02-05,CARDPROC DEPOSIT CBFX-4471,1278.54\n2026-02-05,PAYROLL RUN COBBLEFOX BOOKS,-4059.63\n2026-02-06,CARDPROC DEPOSIT CBFX-4471,1110.77\n2026-02-09,CARDPROC DEPOSIT CBFX-4471,1241.87\n2026-02-10,CARDPROC DEPOSIT CBFX-4471,2542.46\n2026-02-11,CARDPROC DEPOSIT CBFX-4471,1346.36\n2026-02-11,CHECK #1488,-531.50\n2026-02-12,CARDPROC DEPOSIT CBFX-4471,1412.05\n2026-02-12,CARDPROC DEPOSIT CBFX-4471,1412.05\n2026-02-13,CARDPROC DEPOSIT CBFX-4471,1219.73\n2026-02-15,CARD PROCESSING SUPPLIES CO,-42.00\n2026-02-17,CARDPROC DEPOSIT CBFX-4471,1742.21\n2026-02-18,CARDPROC DEPOSIT CBFX-4471,1113.02\n2026-02-19,CARDPROC DEPOSIT CBFX-4471,1301.83\n2026-02-20,CARDPROC DEPOSIT CBFX-4471,1383.40\n2026-02-20,PAYROLL RUN COBBLEFOX BOOKS,-4307.83\n2026-02-23,CARDPROC DEPOSIT CBFX-4471,1321.58\n2026-02-24,CARDPROC DEPOSIT CBFX-4471,3109.49\n2026-02-25,CARDPROC DEPOSIT CBFX-4471,1323.48\n2026-02-26,CARDPROC DEPOSIT CBFX-4471,1346.75\n2026-02-27,CARDPROC DEPOSIT CBFX-4471,1145.68\n2026-03-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2026-03-02,CARDPROC DEPOSIT CBFX-4471,1430.60\n2026-03-03,CARDPROC DEPOSIT CBFX-4471,2637.35\n2026-03-04,CARDPROC DEPOSIT CBFX-4471,1171.40\n2026-03-05,CARDPROC DEPOSIT CBFX-4471,1251.96\n2026-03-05,PAYROLL RUN COBBLEFOX BOOKS,-4227.76\n2026-03-06,CARDPROC DEPOSIT CBFX-4471,1084.77\n2026-03-09,CARDPROC DEPOSIT CBFX-4471,1588.44\n2026-03-10,CARDPROC DEPOSIT CBFX-4471,2120.74\n2026-03-11,CARDPROC DEPOSIT CBFX-4471,1117.84\n2026-03-12,CARDPROC DEPOSIT CBFX-4471,1184.35\n2026-03-13,CARDPROC DEPOSIT CBFX-4471,1432.97\n2026-03-15,CARD PROCESSING SUPPLIES CO,-42.00\n2026-03-16,CARDPROC DEPOSIT CBFX-4471,1533.76\n2026-03-17,CARDPROC DEPOSIT CBFX-4471,2734.49\n2026-03-18,CARDPROC DEPOSIT CBFX-4471,1064.73\n2026-03-18,CHECK #1242,-411.17\n2026-03-19,CARDPROC DEPOSIT CBFX-4471,1115.79\n2026-03-20,CARDPROC DEPOSIT CBFX-4471,1395.06\n2026-03-20,PAYROLL RUN COBBLEFOX BOOKS,-4187.28\n2026-03-23,CARDPROC DEPOSIT CBFX-4471,1549.82\n2026-03-24,CARDPROC DEPOSIT CBFX-4471,2754.76\n2026-03-25,CARDPROC DEPOSIT CBFX-4471,1307.28\n2026-03-25,CHECK #1819,-504.29\n2026-03-26,CARDPROC DEPOSIT CBFX-4471,1188.81\n2026-03-27,CARDPROC DEPOSIT CBFX-4471,1161.20\n2026-03-30,CARDPROC DEPOSIT CBFX-4471,1413.06\n2026-03-31,CARDPROC DEPOSIT CBFX-4471,2551.93\n2026-04-01,CARDPROC DEPOSIT CBFX-4471,1223.02\n2026-04-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2026-04-02,CARDPROC DEPOSIT CBFX-4471,1142.47\n2026-04-03,CARDPROC DEPOSIT CBFX-4471,1063.90\n2026-04-05,PAYROLL RUN COBBLEFOX BOOKS,-4419.10\n2026-04-06,CARDPROC DEPOSIT CBFX-4471,1602.45\n2026-04-07,CARDPROC DEPOSIT CBFX-4471,2634.75\n2026-04-08,CARDPROC DEPOSIT CBFX-4471,1045.00\n2026-04-08,CHECK #1287,-773.64\n2026-04-09,CARDPROC DEPOSIT CBFX-4471,1027.07\n2026-04-10,CARDPROC DEPOSIT CBFX-4471,1399.21\n2026-04-13,CARDPROC DEPOSIT CBFX-4471,1552.72\n2026-04-14,CARDPROC DEPOSIT CBFX-4471,3003.99\n2026-04-15,CARDPROC DEPOSIT CBFX-4471,1017.00\n2026-04-15,CARD PROCESSING SUPPLIES CO,-42.00\n2026-04-16,CARDPROC DEPOSIT CBFX-4471,1358.22\n2026-04-17,CARDPROC DEPOSIT CBFX-4471,1266.01\n2026-04-20,CARDPROC DEPOSIT CBFX-4471,1419.01\n2026-04-20,PAYROLL RUN COBBLEFOX BOOKS,-4228.96\n2026-04-21,CARDPROC DEPOSIT CBFX-4471,3452.89\n2026-04-22,CARDPROC DEPOSIT CBFX-4471,1164.54\n2026-04-22,CHECK #1415,-660.99\n2026-04-23,CARDPROC DEPOSIT CBFX-4471,944.78\n2026-04-24,CARDPROC DEPOSIT CBFX-4471,1409.69\n2026-04-27,CARDPROC DEPOSIT CBFX-4471,1495.60\n2026-04-28,CARDPROC DEPOSIT CBFX-4471,2785.58\n2026-04-29,CARDPROC DEPOSIT CBFX-4471,1053.50\n2026-04-30,CARDPROC DEPOSIT CBFX-4471,936.61\n2026-05-01,CARDPROC DEPOSIT CBFX-4471,1281.93\n2026-05-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2026-05-04,CARDPROC DEPOSIT CBFX-4471,1383.08\n2026-05-05,CARDPROC DEPOSIT CBFX-4471,2266.81\n2026-05-05,PAYROLL RUN COBBLEFOX BOOKS,-3940.39\n2026-05-06,CARDPROC DEPOSIT CBFX-4471,1206.29\n2026-05-06,CARDPROC DEPOSIT CBFX-4471,1104.33\n2026-05-07,CARDPROC DEPOSIT CBFX-4471,1019.86\n2026-05-08,CARDPROC DEPOSIT CBFX-4471,1189.83\n2026-05-11,CARDPROC DEPOSIT CBFX-4471,1393.64\n2026-05-12,CARDPROC DEPOSIT CBFX-4471,2486.97\n2026-05-13,CARDPROC DEPOSIT CBFX-4471,1423.47\n2026-05-14,CARDPROC DEPOSIT CBFX-4471,1077.37\n2026-05-15,CARDPROC DEPOSIT CBFX-4471,1438.02\n2026-05-15,CARD PROCESSING SUPPLIES CO,-42.00\n2026-05-18,CARDPROC DEPOSIT CBFX-4471,1264.35\n2026-05-19,CARDPROC DEPOSIT CBFX-4471,2655.40\n2026-05-20,CARDPROC DEPOSIT CBFX-4471,940.66\n2026-05-20,PAYROLL RUN COBBLEFOX BOOKS,-4064.66\n2026-05-21,CARDPROC DEPOSIT CBFX-4471,1132.12\n2026-05-22,CARDPROC DEPOSIT CBFX-4471,1252.57\n2026-05-26,CARDPROC DEPOSIT CBFX-4471,1734.11\n2026-05-27,CARDPROC DEPOSIT CBFX-4471,1312.45\n2026-05-27,CHECK #1517,-906.97\n2026-05-28,CARDPROC DEPOSIT CBFX-4471,1282.94\n2026-05-29,CARDPROC DEPOSIT CBFX-4471,1313.49\n2026-06-01,CARDPROC DEPOSIT CBFX-4471,1414.51\n2026-06-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2026-06-02,CARDPROC DEPOSIT CBFX-4471,2808.17\n2026-06-03,CARDPROC DEPOSIT CBFX-4471,1187.21\n2026-06-04,CARDPROC DEPOSIT CBFX-4471,1156.71\n2026-06-05,CARDPROC DEPOSIT CBFX-4471,1077.60\n2026-06-05,PAYROLL RUN COBBLEFOX BOOKS,-4206.70\n2026-06-08,CARDPROC DEPOSIT CBFX-4471,1556.55\n2026-06-09,CARDPROC DEPOSIT CBFX-4471,2259.41\n2026-06-10,CARDPROC DEPOSIT CBFX-4471,935.55\n2026-06-11,CARDPROC DEPOSIT CBFX-4471,1036.31\n2026-06-12,CARDPROC DEPOSIT CBFX-4471,1384.26\n2026-06-15,CARDPROC DEPOSIT CBFX-4471,1765.99\n2026-06-15,CARD PROCESSING SUPPLIES CO,-42.00\n2026-06-16,CARDPROC DEPOSIT CBFX-4471,2512.22\n2026-06-17,CARDPROC DEPOSIT CBFX-4471,1120.89\n2026-06-18,CARDPROC DEPOSIT CBFX-4471,1065.57\n2026-06-20,PAYROLL RUN COBBLEFOX BOOKS,-3988.80\n2026-06-22,CARDPROC DEPOSIT CBFX-4471,1347.82\n2026-06-23,CARDPROC DEPOSIT CBFX-4471,3617.93\n2026-06-24,CARDPROC DEPOSIT CBFX-4471,1237.01\n2026-06-24,CHECK #1336,-522.45\n2026-06-25,CARDPROC DEPOSIT CBFX-4471,1155.82\n2026-06-26,CARDPROC DEPOSIT CBFX-4471,999.27\n2026-06-29,CARDPROC DEPOSIT CBFX-4471,1199.82\n2026-06-30,CARDPROC DEPOSIT CBFX-4471,2738.37\n2026-07-01,CARDPROC DEPOSIT CBFX-4471,1379.96\n2026-07-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2026-07-02,CARDPROC DEPOSIT CBFX-4471,1428.87\n2026-07-05,PAYROLL RUN COBBLEFOX BOOKS,-4426.68\n2026-07-06,CARDPROC DEPOSIT CBFX-4471,1025.94\n2026-07-07,CARDPROC DEPOSIT CBFX-4471,2280.87\n2026-07-08,CARDPROC DEPOSIT CBFX-4471,1226.65\n2026-07-09,CARDPROC DEPOSIT CBFX-4471,1273.51\n2026-07-10,CARDPROC DEPOSIT CBFX-4471,1139.04\n2026-07-13,CARDPROC DEPOSIT CBFX-4471,1678.64\n2026-07-14,CARDPROC DEPOSIT CBFX-4471,2591.12\n2026-07-15,CARDPROC DEPOSIT CBFX-4471,1308.48\n2026-07-15,CARD PROCESSING SUPPLIES CO,-42.00\n2026-07-16,CARDPROC DEPOSIT CBFX-4471,1013.51\n2026-07-17,CARDPROC DEPOSIT CBFX-4471,1078.32\n2026-07-20,CARDPROC DEPOSIT CBFX-4471,1664.18\n2026-07-20,PAYROLL RUN COBBLEFOX BOOKS,-3987.01\n2026-07-21,CARDPROC DEPOSIT CBFX-4471,2893.12\n2026-07-22,CARDPROC DEPOSIT CBFX-4471,1057.44\n2026-07-23,CARDPROC DEPOSIT CBFX-4471 ADJ,-189.45\n2026-07-24,CARDPROC DEPOSIT CBFX-4471,1183.57\n2026-07-27,CARDPROC DEPOSIT CBFX-4471,1560.58\n2026-07-28,CARDPROC DEPOSIT CBFX-4471,2619.54\n2026-07-29,CARDPROC DEPOSIT CBFX-4471,1325.48\n2026-07-29,CHECK #1213,-585.08\n2026-07-30,CARDPROC DEPOSIT CBFX-4471,1070.47\n2026-07-31,CARDPROC DEPOSIT CBFX-4471,1296.27\n2026-08-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2026-08-03,CARDPROC DEPOSIT CBFX-4471,1294.05\n2026-08-04,CARDPROC DEPOSIT CBFX-4471,3393.07\n2026-08-05,CARDPROC DEPOSIT CBFX-4471,1065.01\n2026-08-05,PAYROLL RUN COBBLEFOX BOOKS,-4354.20\n2026-08-05,CHECK #1538,-932.82\n2026-08-06,CARDPROC DEPOSIT CBFX-4471,936.98\n2026-08-07,CARDPROC DEPOSIT CBFX-4471,1039.11\n2026-08-10,CARDPROC DEPOSIT CBFX-4471,1551.67\n2026-08-11,CARDPROC DEPOSIT CBFX-4471,2883.17\n2026-08-12,CARDPROC DEPOSIT CBFX-4471,1095.22\n2026-08-13,CARDPROC DEPOSIT CBFX-4471,1038.65\n2026-08-14,CARDPROC DEPOSIT CBFX-4471,1289.81\n2026-08-15,CARD PROCESSING SUPPLIES CO,-42.00\n2026-08-17,CARDPROC DEPOSIT CBFX-4471,1561.80\n2026-08-18,CARDPROC DEPOSIT CBFX-4471,3255.91\n2026-08-19,CARDPROC DEPOSIT CBFX-4471,1133.14\n2026-08-19,CHECK #1135,-437.64\n2026-08-20,CARDPROC DEPOSIT CBFX-4471,1186.15\n2026-08-20,PAYROLL RUN COBBLEFOX BOOKS,-4317.48\n2026-08-21,CARDPROC DEPOSIT CBFX-4471,1205.56\n2026-08-24,CARDPROC DEPOSIT CBFX-4471,1379.60\n2026-08-25,CARDPROC DEPOSIT CBFX-4471,3315.50\n2026-08-26,CARDPROC DEPOSIT CBFX-4471,1186.30\n2026-08-27,CARDPROC DEPOSIT CBFX-4471,1105.17\n2026-08-28,CARDPROC DEPOSIT CBFX-4471,937.16\n2026-08-31,CARDPROC DEPOSIT CBFX-4471,1436.11\n2026-09-01,CARDPROC DEPOSIT CBFX-4471,2540.05\n2026-09-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2026-09-02,CARDPROC DEPOSIT CBFX-4471,1403.48\n2026-09-03,CARDPROC DEPOSIT CBFX-4471,1233.69\n2026-09-04,CARDPROC DEPOSIT CBFX-4471,1277.49\n2026-09-05,PAYROLL RUN COBBLEFOX BOOKS,-4495.70\n2026-09-08,CARDPROC DEPOSIT CBFX-4471,1706.66\n2026-09-09,CARDPROC DEPOSIT CBFX-4471,1186.88\n2026-09-10,CARDPROC DEPOSIT CBFX-4471,1124.70\n2026-09-11,CARDPROC DEPOSIT CBFX-4471,1017.18\n2026-09-14,CARDPROC DEPOSIT CBFX-4471,1354.88\n2026-09-15,CARDPROC DEPOSIT CBFX-4471,3285.75\n2026-09-15,CARD PROCESSING SUPPLIES CO,-42.00\n2026-09-17,CARDPROC DEPOSIT CBFX-4471,1374.05\n2026-09-18,CARDPROC DEPOSIT CBFX-4471,1145.63\n2026-09-20,PAYROLL RUN COBBLEFOX BOOKS,-4119.02\n2026-09-21,CARDPROC DEPOSIT CBFX-4471,1782.18\n2026-09-22,CARDPROC DEPOSIT CBFX-4471,2570.28\n2026-09-23,CARDPROC DEPOSIT CBFX-4471,1071.18\n2026-09-23,CARDPROC DEPOSIT CBFX-4471,994.99\n2026-09-24,CARDPROC DEPOSIT CBFX-4471,1105.66\n2026-09-25,CARDPROC DEPOSIT CBFX-4471,1196.26\n2026-09-28,CARDPROC DEPOSIT CBFX-4471,1237.41\n2026-09-29,CARDPROC DEPOSIT CBFX-4471,2881.58\n2026-09-30,CARDPROC DEPOSIT CBFX-4471,1111.88\n2026-09-30,CHECK #1429,-924.12\n2026-10-01,CARDPROC DEPOSIT CBFX-4471,1191.28\n2026-10-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2026-10-02,CARDPROC DEPOSIT CBFX-4471,860.05\n2026-10-05,CARDPROC DEPOSIT CBFX-4471,1295.41\n2026-10-05,PAYROLL RUN COBBLEFOX BOOKS,-4266.94\n2026-10-06,CARDPROC DEPOSIT CBFX-4471,2825.96\n2026-10-07,CARDPROC DEPOSIT CBFX-4471,1267.16\n2026-10-08,CARDPROC DEPOSIT CBFX-4471,1268.16\n2026-10-09,CARDPROC DEPOSIT CBFX-4471,1248.25\n2026-10-13,CARDPROC DEPOSIT CBFX-4471,1235.49\n2026-10-14,CARDPROC DEPOSIT CBFX-4471,1032.54\n2026-10-15,CARDPROC DEPOSIT CBFX-4471,1240.55\n2026-10-15,CARD PROCESSING SUPPLIES CO,-42.00\n2026-10-16,CARDPROC DEPOSIT CBFX-4471,1157.45\n2026-10-19,CARDPROC DEPOSIT CBFX-4471,1723.76\n2026-10-20,CARDPROC DEPOSIT CBFX-4471,3210.80\n2026-10-20,PAYROLL RUN COBBLEFOX BOOKS,-4164.02\n2026-10-21,CARDPROC DEPOSIT CBFX-4471,976.40\n2026-10-22,CARDPROC DEPOSIT CBFX-4471,1211.64\n2026-10-23,CARDPROC DEPOSIT CBFX-4471,1184.14\n2026-10-26,CARDPROC DEPOSIT CBFX-4471,1701.84\n2026-10-27,CARDPROC DEPOSIT CBFX-4471,3098.54\n2026-10-28,CARDPROC DEPOSIT CBFX-4471,1082.99\n2026-10-29,CARDPROC DEPOSIT CBFX-4471,1085.83\n2026-10-30,CARDPROC DEPOSIT CBFX-4471,1268.86\n2026-11-01,ACH RENT HAVERSHAM PROPERTIES LLC,-2850.00\n2026-11-02,CARDPROC DEPOSIT CBFX-4471,1642.27\n2026-11-03,CARDPROC DEPOSIT CBFX-4471,3347.67\n2026-11-04,CARDPROC DEPOSIT CBFX-4471,1171.10\n2026-11-05,CARDPROC DEPOSIT CBFX-4471,1067.41\n2026-11-05,PAYROLL RUN COBBLEFOX BOOKS,-4273.45\n2026-11-06,CARDPROC DEPOSIT CBFX-4471,998.39\n2026-11-09,CARDPROC DEPOSIT CBFX-4471,1657.09\n2026-11-10,CARDPROC DEPOSIT CBFX-4471,3007.48\n2026-11-12,CARDPROC DEPOSIT CBFX-4471,1383.93\n2026-11-13,CARDPROC DEPOSIT CBFX-4471,1405.70\n2026-11-15,CARD PROCESSING SUPPLIES CO,-42.00\n2026-11-16,CARDPROC DEPOSIT CBFX-4471,1407.08\n2026-11-17,CARDPROC DEPOSIT CBFX-4471,3054.30\n2026-11-18,CARDPROC DEPOSIT CBFX-4471,1278.80\n2026-11-19,CARDPROC DEPOSIT CBFX-4471,1065.55\n";
 const $=id=>document.getElementById(id);
 let pText=null,bText=null;
-function wireDrop(el,gotEl,setter,label){
-  const inp=document.createElement("input"); inp.type="file"; inp.accept=".csv,text/csv"; inp.style.display="none";
-  document.body.appendChild(inp);
-  el.addEventListener("click",()=>inp.click());
-  el.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" ")inp.click();});
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function wireDrop(el,gotEl,setter){
+  const inp=el.querySelector("input[type=file]");
   inp.addEventListener("change",()=>{ if(inp.files[0]) read(inp.files[0]); });
-  el.addEventListener("dragover",e=>{e.preventDefault();el.classList.add("on");});
-  el.addEventListener("dragleave",()=>el.classList.remove("on"));
-  el.addEventListener("drop",e=>{e.preventDefault();el.classList.remove("on"); if(e.dataTransfer.files[0]) read(e.dataTransfer.files[0]);});
-  function read(f){ const r=new FileReader(); r.onload=()=>{ setter(r.result); gotEl.textContent="loaded: "+f.name; }; r.readAsText(f); }
+  ["dragenter","dragover"].forEach(ev=>el.addEventListener(ev,e=>{e.preventDefault();el.classList.add("on");}));
+  ["dragleave","drop"].forEach(ev=>el.addEventListener(ev,e=>{e.preventDefault();el.classList.remove("on");}));
+  el.addEventListener("drop",e=>{ if(e.dataTransfer&&e.dataTransfer.files[0]) read(e.dataTransfer.files[0]); });
+  function read(f){ const r=new FileReader(); r.onload=()=>{ setter(r.result); gotEl.textContent="✓ "+f.name+" · "+Math.max(0,r.result.trim().split(/\r?\n/).length-1)+" rows"; el.classList.add("loaded"); }; r.readAsText(f); }
 }
 wireDrop($("dropP"),$("gotP"),t=>pText=t);
 wireDrop($("dropB"),$("gotB"),t=>bText=t);
+function jump(){ if(window.innerWidth<900){ const o=$("banner").style.display==="block"?$("banner"):$("okbanner"); if(o&&o.scrollIntoView) o.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"start"}); } }
 $("sample").addEventListener("click",()=>{
   pText=SAMPLE_PAYOUTS; bText=SAMPLE_BANK;
-  $("gotP").textContent="loaded: sample payouts (Cobblefox Books & Toys, fictional)";
-  $("gotB").textContent="loaded: sample bank statement (fictional)";
-  go();
+  $("gotP").textContent="✓ sample payouts · Cobblefox Books & Toys (fictional)";
+  $("gotB").textContent="✓ sample bank statement (fictional)";
+  $("dropP").classList.add("loaded"); $("dropB").classList.add("loaded");
+  go(); jump();
 });
 const fmt=c=>{const s=c<0?"−":"";const a=Math.abs(c);return s+"$"+(Math.floor(a/100)).toLocaleString("en-US")+"."+String(a%100).padStart(2,"0");};
 const KINDLBL={MISSING_DEPOSIT:"MISSING",SHORT_DEPOSIT:"SHORT",ORPHAN_DEPOSIT:"ORPHAN",DUPLICATE_BANK_LINE:"DUPLICATE",MATH_MISMATCH:"BAD MATH",FEE_OUTLIER:"FEE SPIKE",COMBINED_DEPOSIT:"COMBINED",IN_TRANSIT:"IN TRANSIT"};
+const KINDCLS={MISSING_DEPOSIT:"k-bad",SHORT_DEPOSIT:"k-bad",ORPHAN_DEPOSIT:"k-warn",DUPLICATE_BANK_LINE:"k-warn",MATH_MISMATCH:"k-warn",FEE_OUTLIER:"k-warn",COMBINED_DEPOSIT:"k-info",IN_TRANSIT:"k-info"};
 const ORDER=["MISSING_DEPOSIT","SHORT_DEPOSIT","ORPHAN_DEPOSIT","DUPLICATE_BANK_LINE","MATH_MISMATCH","FEE_OUTLIER","COMBINED_DEPOSIT","IN_TRANSIT"];
+let last=null;
+function printReceipt(res){
+  const S=res.summary, rc=$("receipt"), L=$("rlines");
+  const ln=(a,b,bad)=>`<div class="ln${bad?" bad":""}"><span>${a}</span><span>${b}</span></div>`;
+  L.innerHTML=`<div class="c shop">PAYOUT MATCHER</div><div class="c small">EP 37 · BUILD IT WITH AI</div><hr>`+
+    ln("PAYOUTS AUDITED",S.payoutsAudited)+ln("MATCHED TO THE CENT",S.matched)+ln("MISSING",S.missing,S.missing>0)+
+    ln("SHORT BY",fmt(S.shortDiffSum),S.shortDiffSum>0)+ln("ORPHAN DEPOSITS",S.orphanCount,S.orphanCount>0)+
+    ln("FEES",fmt(S.feesSum))+ln("EFFECTIVE RATE",S.overallRateBp===null?"—":(S.overallRateBp/100).toFixed(2)+"%")+`<hr>`+
+    `<div class="ln tot${S.unaccounted>0?" bad":""}"><span>UNACCOUNTED</span><span>${fmt(S.unaccounted)}</span></div>`+
+    `<div class="c small">${(S.unaccountedBp/100).toFixed(2)}% OF PAYOUT MONEY</div>`+
+    (res.banner?`<div class="stamp">DO NOT SIGN OFF</div>`:`<div class="stamp ok">BOOKS BALANCE</div>`)+
+    `<div class="bars" aria-hidden="true">${"<i></i>".repeat(22)}</div>`;
+  rc.classList.remove("idle","printing"); void rc.offsetWidth; rc.classList.add("printing");
+}
 function go(){
   $("err").style.display="none";
   if(!pText||!bText){ $("err").textContent="Load both files first — the payout report and the bank export."; $("err").style.display="block"; return; }
   const res=audit(pText,bText,{windowDays:+$("win").value,toleranceCents:+$("tol").value,feeThresholdBp:+$("thr").value,descriptor:$("desc").value.trim()||"CARDPROC"});
-  if(res.error){ $("err").textContent=res.error; $("err").style.display="block"; $("results").style.display="none"; $("banner").style.display="none"; return; }
+  window.__lastResult=res; last=res;
+  if(res.error){ $("err").textContent=res.error; $("err").style.display="block"; $("results").style.display="none"; $("banner").style.display="none"; $("okbanner").style.display="none"; return; }
   const S=res.summary;
+  $("empty").style.display="none";
   $("banner").style.display=res.banner?"block":"none";
-  if(res.banner)$("banner").textContent="⚠ "+res.banner;
+  if(res.banner)$("banner").innerHTML=esc("⚠ "+res.banner)+`<small>${fmt(S.unaccounted)} unaccounted — ${(S.unaccountedBp/100).toFixed(2)}% of the period's payout money. Make the phone calls below before anyone signs.</small>`;
+  $("okbanner").style.display=res.banner?"none":"block";
+  if(!res.banner)$("okbanner").innerHTML=`Under the 1% line<small>${fmt(S.unaccounted)} unaccounted — ${(S.unaccountedBp/100).toFixed(2)}% of the period's payout money.</small>`;
   const tiles=[
     ["Payouts audited",S.payoutsAudited,false],
     ["Matched to the cent",S.matched,false],
@@ -451,18 +645,48 @@ function go(){
     ["Fees, whole period",fmt(S.feesSum),false],
     ["Effective rate",S.overallRateBp===null?"—":(S.overallRateBp/100).toFixed(2)+"%",false]
   ];
-  $("tiles").innerHTML=tiles.map(([l,n,bad])=>`<div class="tile${bad?" bad":""}"><div class="n">${n}</div><div class="l">${l}</div></div>`).join("");
+  $("tiles").innerHTML=tiles.map(([l,n,bad])=>`<div class="tile fade${bad?" bad":""}"><div class="n">${n}</div><div class="l">${l}</div></div>`).join("");
   const fb=$("flagT").querySelector("tbody");
   const flags=[...res.flags].sort((a,b)=>ORDER.indexOf(a.kind)-ORDER.indexOf(b.kind)||(a.date<b.date?-1:1));
-  fb.innerHTML=flags.map(f=>`<tr><td class="kind ${f.kind}">${KINDLBL[f.kind]}</td><td>${f.id||"—"}</td><td>${f.date}</td><td class="amt">${fmt(f.amount)}</td><td>${f.detail}</td></tr>`).join("")||`<tr><td colspan="5">Nothing to call about — every payout matched.</td></tr>`;
+  fb.innerHTML=flags.map(f=>`<tr><td class="kind ${f.kind}"><span class="${KINDCLS[f.kind]}">${KINDLBL[f.kind]}</span></td><td class="id">${esc(f.id||"—")}</td><td class="dt">${esc(f.date)}</td><td class="amt">${fmt(f.amount)}</td><td>${esc(f.detail)}</td></tr>`).join("")||`<tr><td colspan="5">Nothing to call about — every payout matched.</td></tr>`;
+  $("n_flags").textContent=flags.length+" finding"+(flags.length===1?"":"s");
   const mb=$("monT").querySelector("tbody");
-  mb.innerHTML=res.monthly.map(m=>`<tr><td>${m.month}</td><td class="amt">${m.count}</td><td class="amt">${fmt(m.gross)}</td><td class="amt">${fmt(m.fees)}</td><td class="amt">${m.rateBp===null?"—":(m.rateBp/100).toFixed(2)+"%"}</td></tr>`).join("");
+  mb.innerHTML=res.monthly.map(m=>`<tr><td class="dt">${m.month}</td><td class="amt">${m.count}</td><td class="amt">${fmt(m.gross)}</td><td class="amt">${fmt(m.fees)}</td><td class="amt">${m.rateBp===null?"—":(m.rateBp/100).toFixed(2)+"%"}</td></tr>`).join("");
+  const hotMonths=new Set(res.flags.filter(f=>f.kind==="FEE_OUTLIER").map(f=>String(f.date).slice(0,7)));
+  const rates=res.monthly.map(m=>m.rateBp||0), mx=Math.max(1,...rates), mn=Math.min(...rates.filter(r=>r>0).concat([mx]));
+  const floor=Math.max(0,mn-(mx-mn)*1.2);
+  $("feebars").innerHTML=res.monthly.map(m=>`<i class="${hotMonths.has(m.month)?"hot":""}" title="${m.month}: ${m.rateBp===null?"—":(m.rateBp/100).toFixed(2)+"%"}" style="height:${m.rateBp===null?4:Math.max(6,((m.rateBp-floor)/(mx-floor))*100)}%"></i>`).join("");
+  $("feelbl").innerHTML=res.monthly.length?`<span>${res.monthly[0].month}</span><span>red = a payout in that month tripped the fee alert</span><span>${res.monthly[res.monthly.length-1].month}</span>`:"";
   const hb=$("hygT").querySelector("tbody");
-  hb.innerHTML=res.hygiene.map(h=>`<tr><td>${h.file}</td><td>${h.line}</td><td>${h.id||"—"}</td><td>${h.kind.replace(/_/g," ")}</td><td>${h.detail}</td></tr>`).join("")||`<tr><td colspan="5">Every row parsed cleanly.</td></tr>`;
+  hb.innerHTML=res.hygiene.map(h=>`<tr><td>${esc(h.file)}</td><td class="id">${esc(h.line)}</td><td class="id">${esc(h.id||"—")}</td><td>${esc(h.kind.replace(/_/g," "))}</td><td>${esc(h.detail)}</td></tr>`).join("")||`<tr><td colspan="5">Every row parsed cleanly.</td></tr>`;
+  $("n_hyg").textContent=res.hygiene.length+" row"+(res.hygiene.length===1?"":"s");
+  // self-audit: re-adds the engine's own output a second way (display only — the engine is untouched)
+  const statusSum=S.matched+S.matchedNear+S.combined+S.short+S.missing+S.inTransit;
+  const monthFees=res.monthly.reduce((a,m)=>a+m.fees,0), monthCount=res.monthly.reduce((a,m)=>a+m.count,0);
+  const checks=[
+    ["every payout has exactly one status",statusSum===S.payoutsAudited],
+    ["months re-add to the period's fees",monthFees===S.feesSum&&monthCount===S.payoutsAudited],
+    ["unaccounted = missing + short",S.unaccounted===S.missingSum+S.shortDiffSum],
+    ["refused rows all listed",res.hygiene.length===S.hygieneRows]
+  ];
+  $("selfaudit").innerHTML=checks.map(([n,ok])=>`<li class="${ok?"ok":"up"}">${ok?"✓":"✗"} ${n}</li>`).join("");
   $("results").style.display="block";
+  $("csv").disabled=$("print").disabled=false;
+  printReceipt(res);
 }
-$("run").addEventListener("click",go);
+$("run").addEventListener("click",()=>{ go(); if(pText&&bText) jump(); });
 ["win","tol","thr"].forEach(id=>$(id).addEventListener("change",()=>{ if(pText&&bText) go(); }));
+$("csv").addEventListener("click",()=>{
+  if(!last||last.error) return;
+  const rows=[["finding","payout","date","amount","detail"]];
+  [...last.flags].sort((a,b)=>ORDER.indexOf(a.kind)-ORDER.indexOf(b.kind)||(a.date<b.date?-1:1)).forEach(f=>rows.push([KINDLBL[f.kind],f.id||"",f.date,(f.amount/100).toFixed(2),f.detail]));
+  last.hygiene.forEach(h=>rows.push(["REFUSED ROW",h.id||"",h.file+" line "+h.line,"",h.kind.replace(/_/g," ")+": "+h.detail]));
+  const blob=new Blob([rows.map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(",")).join("\n")+"\n"],{type:"text/csv"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="payout-findings.csv"; document.body.appendChild(a); a.click(); a.remove();
+});
+$("print").addEventListener("click",()=>window.print());
+$("theme").addEventListener("click",()=>{const d=document.documentElement;
+  d.dataset.theme=(d.dataset.theme==="dark"||(!d.dataset.theme&&matchMedia("(prefers-color-scheme: dark)").matches))?"light":"dark";});
 </script>
 </body>
 </html>
