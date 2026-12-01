@@ -167,9 +167,15 @@ footer a{color:var(--mute)}
 @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media print{.bar,.deck,.controls,.actions,.facts,footer a,.receipt-wrap{display:none!important} body{background:#fff;color:#000} .sheet,.tile{box-shadow:none;border:1px solid #ccc} .scrollbox{max-height:none;overflow:visible} .hero{padding-top:0}}
+
+/* phones: the bar hides "More free tools", so a slim strip above the page leads back to all tools (12-01) */
+.allt-strip{display:none}
+@media (max-width:640px){.allt-strip{display:flex;align-items:center;gap:6px;position:relative;z-index:60;padding:10px max(16px,env(safe-area-inset-left,0px));font-size:14px;font-weight:600;line-height:1.2;letter-spacing:normal;text-transform:none;color:inherit;text-decoration:none;border-bottom:1px solid color-mix(in srgb,currentColor 14%,transparent)}}}}
+@media print{.allt-strip{display:none!important}}
 </style>
 </head>
 <body>
+<a class="allt-strip" href="https://jonathangeorgegatz.github.io/tools/">← All free tools</a>
 <header class="bar"><div class="wrap">
   <span class="coins" aria-hidden="true"><i></i><i></i></span>
   <b>The Payout Matcher</b><span class="pill hide-s">● runs offline · files stay on your computer</span>
